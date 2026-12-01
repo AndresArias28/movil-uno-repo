@@ -1,0 +1,48 @@
+import {
+  Body, Controller, ForbiddenException, Get, Headers, HttpCode, Logger, Post, Query, RawBodyRequest, Req, UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Request } from 'express';
+import { WhatsappService } from './whatsapp.service';
+import { isValidSignature, parseWebhook } from './webhook-parser';
+
+@Controller('webhook/whatsapp')
+export class WhatsappController {
+  private readonly logger = new Logger(WhatsappController.name);
+
+  constructor(private readonly service: WhatsappService, private readonly config: ConfigService) {}
+
+  /** Verificación que hace Meta al registrar el webhook. */
+  @Get()
+  verify(
+    @Query('hub.mode') mode: string,
+    @Query('hub.verify_token') token: string,
+    @Query('hub.challenge') challenge: string,
+  ): string {
+    if (mode === 'subscribe' && token && token === this.config.get('WHATSAPP_VERIFY_TOKEN')) {
+      return challenge;
+    }
+    throw new ForbiddenException();
+  }
+
+  @Post()
+  @HttpCode(200)
+  async receive(
+    @Req() req: RawBodyRequest<Request>,
+    @Headers('x-hub-signature-256') signature: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const secret = this.config.get<string>('WHATSAPP_APP_SECRET');
+    if (!secret || !isValidSignature(req.rawBody, signature, secret)) {
+      throw new UnauthorizedException('Firma inválida');
+    }
+    for (const msg of parseWebhook(body)) {
+      const result = await this.service.handle(msg);
+      this.logger.log(`Mensaje ${msg.waId} de ${msg.from}: ${JSON.stringify(result)}`);
+      if (result.newRequest) {
+        void this.service.acknowledge(msg.from);
+      }
+    }
+    return { ok: true };
+  }
+}

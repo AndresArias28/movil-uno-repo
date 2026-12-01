@@ -1,0 +1,5 @@
+# Caddy obtiene y renueva el certificado HTTPS automáticamente (Meta exige HTTPS válido).
+{$API_DOMAIN} {
+	encode gzip
+	reverse_proxy api:3000
+}

@@ -1,0 +1,66 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Cliente registrado automáticamente por su número de WhatsApp.
+model Client {
+  id          String           @id @default(uuid())
+  phone       String           @unique // formato E.164 sin "+", como lo envía Meta (ej. 573001234567)
+  profileName String?
+  notes       String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  messages    InboundMessage[]
+  requests    ServiceRequest[]
+}
+
+enum RequestStatus {
+  NUEVA
+  PUBLICADA
+  ASIGNADA
+  EN_CURSO
+  FINALIZADA
+  CANCELADA
+}
+
+/// Solicitud de servicio. Agrupa los mensajes que el cliente envía mientras está abierta.
+model ServiceRequest {
+  id        String           @id @default(uuid())
+  clientId  String
+  client    Client           @relation(fields: [clientId], references: [id])
+  status    RequestStatus    @default(NUEVA)
+  address   String?
+  latitude  Float?
+  longitude Float?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  messages  InboundMessage[]
+
+  @@index([status, createdAt])
+  @@index([clientId, createdAt])
+}
+
+/// Cada mensaje recibido de WhatsApp, guardado tal cual antes de cualquier otra cosa.
+model InboundMessage {
+  id         String          @id @default(uuid())
+  waId       String          @unique // id del mensaje en WhatsApp: evita duplicados si Meta reintenta
+  clientId   String
+  client     Client          @relation(fields: [clientId], references: [id])
+  requestId  String?
+  request    ServiceRequest? @relation(fields: [requestId], references: [id])
+  type       String
+  text       String?
+  latitude   Float?
+  longitude  Float?
+  raw        Json
+  receivedAt DateTime        @default(now())
+  sentAt     DateTime?
+
+  @@index([clientId, receivedAt])
+}

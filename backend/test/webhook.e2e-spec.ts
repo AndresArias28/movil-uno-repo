@@ -1,0 +1,64 @@
+import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import { createHmac } from 'crypto';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { WhatsappClient } from '../src/whatsapp/whatsapp.client';
+
+// Requiere DATABASE_URL apuntando a una base de pruebas vacía con las migraciones aplicadas.
+describe('Webhook de WhatsApp (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  const sent: string[] = [];
+  const SECRET = 'secreto-prueba';
+  const phone = '573009998877';
+
+  beforeAll(async () => {
+    process.env.WHATSAPP_APP_SECRET = SECRET;
+    process.env.WHATSAPP_VERIFY_TOKEN = 'verif';
+    const mod = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(WhatsappClient)
+      .useValue({ sendText: async (to: string) => void sent.push(to) })
+      .compile();
+    app = mod.createNestApplication({ rawBody: true });
+    await app.init();
+    prisma = app.get(PrismaService);
+    await prisma.inboundMessage.deleteMany();
+    await prisma.serviceRequest.deleteMany();
+    await prisma.client.deleteMany();
+  });
+  afterAll(() => app.close());
+
+  const post = (msg: any) => {
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ field: 'messages', value: { contacts: [{ wa_id: phone, profile: { name: 'Ana' } }], messages: [msg] } }] }],
+    });
+    const sig = 'sha256=' + createHmac('sha256', SECRET).update(body).digest('hex');
+    return request(app.getHttpServer()).post('/webhook/whatsapp').set('Content-Type', 'application/json').set('X-Hub-Signature-256', sig).send(body);
+  };
+
+  it('responde al reto de verificación de Meta', async () => {
+    await request(app.getHttpServer()).get('/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=verif&hub.challenge=123').expect(200, '123');
+    await request(app.getHttpServer()).get('/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=mal&hub.challenge=123').expect(403);
+  });
+
+  it('rechaza peticiones sin firma válida', async () => {
+    await request(app.getHttpServer()).post('/webhook/whatsapp').send({ object: 'whatsapp_business_account' }).expect(401);
+  });
+
+  it('guarda cliente, solicitud y mensajes, sin duplicar reintentos', async () => {
+    await post({ id: 'wamid.A', from: phone, type: 'text', text: { body: 'Un carro por favor' } }).expect(200);
+    await post({ id: 'wamid.A', from: phone, type: 'text', text: { body: 'Un carro por favor' } }).expect(200); // reintento de Meta
+    await post({ id: 'wamid.B', from: phone, type: 'location', location: { latitude: 2.44, longitude: -76.61, name: 'Parque Caldas' } }).expect(200);
+
+    const client = await prisma.client.findUniqueOrThrow({ where: { phone }, include: { requests: true, messages: true } });
+    expect(client.profileName).toBe('Ana');
+    expect(client.messages).toHaveLength(2);
+    expect(client.requests).toHaveLength(1);
+    expect(client.requests[0]).toMatchObject({ status: 'NUEVA', latitude: 2.44, address: 'Parque Caldas' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent).toEqual([phone]); // una sola confirmación por solicitud
+  });
+});
