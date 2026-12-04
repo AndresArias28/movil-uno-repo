@@ -71,3 +71,36 @@ export function parseWebhook(body: any): ParsedMessage[] {
   }
   return out;
 }
+
+/** Mensaje que la empresa envió a mano desde la app WhatsApp Business (coexistencia). */
+export interface ParsedEcho {
+  waId: string;
+  to: string;
+  type: string;
+  text?: string;
+  sentAt?: Date;
+  raw: unknown;
+}
+
+/** Extrae los ecos del campo smb_message_echoes del webhook (solo números en coexistencia). */
+export function parseEchoes(body: any): ParsedEcho[] {
+  const out: ParsedEcho[] = [];
+  if (body?.object !== 'whatsapp_business_account') return out;
+  for (const entry of body.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field !== 'smb_message_echoes') continue;
+      for (const m of change.value?.message_echoes ?? []) {
+        if (!m?.id || !m?.to) continue;
+        out.push({
+          waId: m.id,
+          to: m.to,
+          type: m.type ?? 'unknown',
+          text: m.type === 'text' ? m.text?.body : m[m.type]?.caption,
+          sentAt: m.timestamp ? new Date(Number(m.timestamp) * 1000) : undefined,
+          raw: m,
+        });
+      }
+    }
+  }
+  return out;
+}

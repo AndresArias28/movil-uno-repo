@@ -17,6 +17,7 @@ model Client {
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   messages    InboundMessage[]
+  outbound    OutboundMessage[]
   requests    ServiceRequest[]
 }
 
@@ -38,9 +39,12 @@ model ServiceRequest {
   address   String?
   latitude  Float?
   longitude Float?
+  /// Alguien respondió desde la app WhatsApp Business del celular (coexistencia).
+  answeredFromPhoneAt DateTime?
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
   messages  InboundMessage[]
+  outbound  OutboundMessage[]
 
   @@index([status, createdAt])
   @@index([clientId, createdAt])
@@ -63,4 +67,26 @@ model InboundMessage {
   sentAt     DateTime?
 
   @@index([clientId, receivedAt])
+}
+
+enum OutboundSource {
+  SISTEMA // enviado por el backend a través de la API
+  CELULAR // enviado a mano desde la app WhatsApp Business (eco de coexistencia)
+}
+
+/// Mensaje enviado al cliente, por el sistema o desde el celular.
+model OutboundMessage {
+  id        String          @id @default(uuid())
+  waId      String?         @unique
+  clientId  String
+  client    Client          @relation(fields: [clientId], references: [id])
+  requestId String?
+  request   ServiceRequest? @relation(fields: [requestId], references: [id])
+  source    OutboundSource
+  type      String
+  text      String?
+  raw       Json?
+  sentAt    DateTime        @default(now())
+
+  @@index([clientId, sentAt])
 }

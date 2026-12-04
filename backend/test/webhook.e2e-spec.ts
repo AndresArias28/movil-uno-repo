@@ -19,22 +19,22 @@ describe('Webhook de WhatsApp (e2e)', () => {
     process.env.WHATSAPP_VERIFY_TOKEN = 'verif';
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MESSAGING_PROVIDER)
-      .useValue({ sendText: async (to: string) => void sent.push(to) })
+      .useValue({ sendText: async (to: string) => (sent.push(to), { id: `wamid.out.${sent.length}` }) })
       .compile();
     app = mod.createNestApplication({ rawBody: true });
     await app.init();
     prisma = app.get(PrismaService);
+    await prisma.outboundMessage.deleteMany();
     await prisma.inboundMessage.deleteMany();
     await prisma.serviceRequest.deleteMany();
     await prisma.client.deleteMany();
   });
   afterAll(() => app.close());
 
-  const post = (msg: any) => {
-    const body = JSON.stringify({
-      object: 'whatsapp_business_account',
-      entry: [{ changes: [{ field: 'messages', value: { contacts: [{ wa_id: phone, profile: { name: 'Ana' } }], messages: [msg] } }] }],
-    });
+  const post = (msg: any) =>
+    postChange({ field: 'messages', value: { contacts: [{ wa_id: phone, profile: { name: 'Ana' } }], messages: [msg] } });
+  const postChange = (change: any) => {
+    const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [change] }] });
     const sig = 'sha256=' + createHmac('sha256', SECRET).update(body).digest('hex');
     return request(app.getHttpServer()).post('/webhook/whatsapp').set('Content-Type', 'application/json').set('X-Hub-Signature-256', sig).send(body);
   };
@@ -60,5 +60,16 @@ describe('Webhook de WhatsApp (e2e)', () => {
     expect(client.requests[0]).toMatchObject({ status: 'NUEVA', latitude: 2.44, address: 'Parque Caldas' });
     await new Promise((r) => setTimeout(r, 50));
     expect(sent).toEqual([phone]); // una sola confirmación por solicitud
+  });
+
+  it('guarda la respuesta enviada desde el celular y marca la solicitud', async () => {
+    const echo = { id: 'wamid.ECO1', from: '573110000000', to: phone, type: 'text', timestamp: '1764590100', text: { body: 'Ya va el carro' } };
+    await postChange({ field: 'smb_message_echoes', value: { message_echoes: [echo] } }).expect(200);
+    await postChange({ field: 'smb_message_echoes', value: { message_echoes: [echo] } }).expect(200); // reintento
+
+    const client = await prisma.client.findUniqueOrThrow({ where: { phone }, include: { requests: true, outbound: true } });
+    expect(client.requests[0].answeredFromPhoneAt).not.toBeNull();
+    const sources = client.outbound.map((o) => `${o.source}:${o.text}`).sort();
+    expect(sources).toEqual(['CELULAR:Ya va el carro', expect.stringMatching(/^SISTEMA:Uno-Móvil/)]);
   });
 });

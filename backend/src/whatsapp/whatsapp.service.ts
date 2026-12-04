@@ -3,9 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MESSAGING_PROVIDER, MessagingProvider } from '../messaging/messaging-provider';
-import { ParsedMessage } from './webhook-parser';
+import { ParsedEcho, ParsedMessage } from './webhook-parser';
 
 const OPEN_STATUSES: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
+
+type Tx = Prisma.TransactionClient;
+
+const isDuplicate = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 @Injectable()
 export class WhatsappService {
@@ -17,12 +21,21 @@ export class WhatsappService {
     private readonly config: ConfigService,
   ) {}
 
+  private openRequest(tx: Tx, clientId: string) {
+    const windowMin = Number(this.config.get('REQUEST_WINDOW_MINUTES', 30));
+    return tx.serviceRequest.findFirst({
+      where: { clientId, status: { in: OPEN_STATUSES }, createdAt: { gte: new Date(Date.now() - windowMin * 60_000) } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   /**
    * Guarda el mensaje, registra o actualiza al cliente y lo asocia a su solicitud abierta
-   * (o crea una nueva). Devuelve si se creó una solicitud nueva.
+   * (o crea una nueva).
    */
-  async handle(msg: ParsedMessage): Promise<{ duplicate: boolean; newRequest: boolean; requestId?: string }> {
-    const windowMin = Number(this.config.get('REQUEST_WINDOW_MINUTES', 30));
+  async handle(
+    msg: ParsedMessage,
+  ): Promise<{ duplicate: boolean; newRequest: boolean; requestId?: string; clientId?: string }> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const client = await tx.client.upsert({
@@ -31,14 +44,7 @@ export class WhatsappService {
           update: msg.profileName ? { profileName: msg.profileName } : {},
         });
 
-        let request = await tx.serviceRequest.findFirst({
-          where: {
-            clientId: client.id,
-            status: { in: OPEN_STATUSES },
-            createdAt: { gte: new Date(Date.now() - windowMin * 60_000) },
-          },
-          orderBy: { createdAt: 'desc' },
-        });
+        let request = await this.openRequest(tx, client.id);
         const newRequest = !request;
         if (!request) {
           request = await tx.serviceRequest.create({ data: { clientId: client.id } });
@@ -63,24 +69,58 @@ export class WhatsappService {
             raw: msg.raw as Prisma.InputJsonValue,
           },
         });
-        return { duplicate: false, newRequest, requestId: request.id };
+        return { duplicate: false, newRequest, requestId: request.id, clientId: client.id };
       });
     } catch (e) {
       // Meta reintenta webhooks: si el mensaje ya estaba guardado, se ignora.
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        return { duplicate: true, newRequest: false };
-      }
+      if (isDuplicate(e)) return { duplicate: true, newRequest: false };
       throw e;
     }
   }
 
-  async acknowledge(to: string): Promise<void> {
+  /**
+   * Respuesta enviada a mano desde el celular (coexistencia): se guarda en el historial y
+   * se marca la solicitud abierta como respondida desde el celular.
+   */
+  async handleEcho(echo: ParsedEcho): Promise<{ duplicate: boolean; requestId?: string }> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const client = await tx.client.upsert({ where: { phone: echo.to }, create: { phone: echo.to }, update: {} });
+        const request = await this.openRequest(tx, client.id);
+        if (request && !request.answeredFromPhoneAt) {
+          await tx.serviceRequest.update({ where: { id: request.id }, data: { answeredFromPhoneAt: new Date() } });
+        }
+        await tx.outboundMessage.create({
+          data: {
+            waId: echo.waId,
+            clientId: client.id,
+            requestId: request?.id,
+            source: 'CELULAR',
+            type: echo.type,
+            text: echo.text,
+            raw: echo.raw as Prisma.InputJsonValue,
+            sentAt: echo.sentAt,
+          },
+        });
+        return { duplicate: false, requestId: request?.id };
+      });
+    } catch (e) {
+      if (isDuplicate(e)) return { duplicate: true };
+      throw e;
+    }
+  }
+
+  async acknowledge(to: string, clientId: string, requestId?: string): Promise<void> {
     const text = this.config.get<string>(
       'AUTO_REPLY_TEXT',
       'Uno-Móvil: recibimos tu solicitud. En un momento te confirmamos el carro asignado.',
     );
     try {
-      await this.messaging.sendText(to, text);
+      const sent = await this.messaging.sendText(to, text);
+      if (!sent) return;
+      await this.prisma.outboundMessage.create({
+        data: { waId: sent.id || null, clientId, requestId, source: 'SISTEMA', type: 'text', text },
+      });
     } catch (e) {
       this.logger.error(`No se pudo enviar la confirmación a ${to}: ${(e as Error).message}`);
     }

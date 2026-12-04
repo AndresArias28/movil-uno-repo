@@ -4,7 +4,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import { WhatsappService } from './whatsapp.service';
-import { isValidSignature, parseWebhook } from './webhook-parser';
+import { isValidSignature, parseEchoes, parseWebhook } from './webhook-parser';
 
 @Controller('webhook/whatsapp')
 export class WhatsappController {
@@ -39,9 +39,13 @@ export class WhatsappController {
     for (const msg of parseWebhook(body)) {
       const result = await this.service.handle(msg);
       this.logger.log(`Mensaje ${msg.waId} de ${msg.from}: ${JSON.stringify(result)}`);
-      if (result.newRequest) {
-        void this.service.acknowledge(msg.from);
+      if (result.newRequest && result.clientId) {
+        void this.service.acknowledge(msg.from, result.clientId, result.requestId);
       }
+    }
+    for (const echo of parseEchoes(body)) {
+      const result = await this.service.handleEcho(echo);
+      this.logger.log(`Respuesta desde el celular ${echo.waId} a ${echo.to}: ${JSON.stringify(result)}`);
     }
     return { ok: true };
   }

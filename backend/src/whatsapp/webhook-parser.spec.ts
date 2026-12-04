@@ -1,5 +1,5 @@
 import { createHmac } from 'crypto';
-import { isValidSignature, parseWebhook } from './webhook-parser';
+import { isValidSignature, parseEchoes, parseWebhook } from './webhook-parser';
 
 const payload = (messages: any[]) => ({
   object: 'whatsapp_business_account',
@@ -31,5 +31,18 @@ describe('isValidSignature', () => {
   it('rechaza firma incorrecta o ausente', () => {
     expect(isValidSignature(body, sig, 'otro')).toBe(false);
     expect(isValidSignature(body, undefined, 'secreto')).toBe(false);
+  });
+});
+
+describe('parseEchoes', () => {
+  it('lee respuestas enviadas desde la app Business e ignora otros campos', () => {
+    const body = {
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [
+        { field: 'smb_message_echoes', value: { message_echoes: [{ id: 'wamid.E', from: '573110000000', to: '573001112233', type: 'text', text: { body: 'Listo' } }] } },
+        { field: 'messages', value: { messages: [{ id: 'wamid.X', from: '573001112233', type: 'text', text: { body: 'hola' } }] } },
+      ] }],
+    };
+    expect(parseEchoes(body)).toEqual([expect.objectContaining({ waId: 'wamid.E', to: '573001112233', text: 'Listo' })]);
   });
 });

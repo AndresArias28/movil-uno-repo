@@ -47,7 +47,7 @@ La primera compilación de la imagen puede tardar varios minutos con 2 GB de RAM
 5. En WhatsApp > Configuración > Webhook:
    - URL de devolución: `https://api-unomovil.solemdev.com/webhook/whatsapp`
    - Token de verificación: el mismo `WHATSAPP_VERIFY_TOKEN` del `.env`
-   - Suscríbete al campo **messages**.
+   - Suscríbete al campo **messages**. Si el número está en coexistencia con la app WhatsApp Business, suscríbete también a **smb_message_echoes**, para que las respuestas enviadas desde el celular queden en el historial.
 6. Escribe desde tu celular al número de prueba. En `docker compose logs api` debe aparecer el mensaje, y debes recibir la respuesta automática.
 
 ## Operación

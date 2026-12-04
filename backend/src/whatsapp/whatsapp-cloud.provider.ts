@@ -9,13 +9,13 @@ export class WhatsappCloudProvider implements MessagingProvider {
 
   constructor(private readonly config: ConfigService) {}
 
-  async sendText(to: string, body: string): Promise<void> {
+  async sendText(to: string, body: string): Promise<{ id: string } | null> {
     const phoneNumberId = this.config.get<string>('WHATSAPP_PHONE_NUMBER_ID');
     const token = this.config.get<string>('WHATSAPP_ACCESS_TOKEN');
     const version = this.config.get<string>('WHATSAPP_GRAPH_VERSION', 'v23.0');
     if (!phoneNumberId || !token) {
       this.logger.warn('WhatsApp no configurado: no se envía la respuesta');
-      return;
+      return null;
     }
     const res = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}/messages`, {
       method: 'POST',
@@ -25,5 +25,7 @@ export class WhatsappCloudProvider implements MessagingProvider {
     if (!res.ok) {
       throw new Error(`WhatsApp respondió ${res.status}: ${await res.text()}`);
     }
+    const data = (await res.json()) as { messages?: { id: string }[] };
+    return { id: data.messages?.[0]?.id ?? '' };
   }
 }
