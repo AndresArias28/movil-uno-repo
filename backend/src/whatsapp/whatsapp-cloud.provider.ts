@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MessagingProvider } from '../messaging/messaging-provider';
 
-/** Envío de mensajes por la WhatsApp Cloud API. */
+/** Proveedor de mensajería: WhatsApp Cloud API oficial de Meta. */
 @Injectable()
-export class WhatsappClient {
-  private readonly logger = new Logger(WhatsappClient.name);
+export class WhatsappCloudProvider implements MessagingProvider {
+  private readonly logger = new Logger(WhatsappCloudProvider.name);
 
   constructor(private readonly config: ConfigService) {}
 

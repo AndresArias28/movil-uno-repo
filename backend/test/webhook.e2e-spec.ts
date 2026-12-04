@@ -4,7 +4,7 @@ import { createHmac } from 'crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { WhatsappClient } from '../src/whatsapp/whatsapp.client';
+import { MESSAGING_PROVIDER } from '../src/messaging/messaging-provider';
 
 // Requiere DATABASE_URL apuntando a una base de pruebas vacía con las migraciones aplicadas.
 describe('Webhook de WhatsApp (e2e)', () => {
@@ -18,7 +18,7 @@ describe('Webhook de WhatsApp (e2e)', () => {
     process.env.WHATSAPP_APP_SECRET = SECRET;
     process.env.WHATSAPP_VERIFY_TOKEN = 'verif';
     const mod = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(WhatsappClient)
+      .overrideProvider(MESSAGING_PROVIDER)
       .useValue({ sendText: async (to: string) => void sent.push(to) })
       .compile();
     app = mod.createNestApplication({ rawBody: true });

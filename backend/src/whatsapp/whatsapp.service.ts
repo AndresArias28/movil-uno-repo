@@ -1,8 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { WhatsappClient } from './whatsapp.client';
+import { MESSAGING_PROVIDER, MessagingProvider } from '../messaging/messaging-provider';
 import { ParsedMessage } from './webhook-parser';
 
 const OPEN_STATUSES: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
@@ -13,7 +13,7 @@ export class WhatsappService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly client: WhatsappClient,
+    @Inject(MESSAGING_PROVIDER) private readonly messaging: MessagingProvider,
     private readonly config: ConfigService,
   ) {}
 
@@ -80,7 +80,7 @@ export class WhatsappService {
       'Uno-Móvil: recibimos tu solicitud. En un momento te confirmamos el carro asignado.',
     );
     try {
-      await this.client.sendText(to, text);
+      await this.messaging.sendText(to, text);
     } catch (e) {
       this.logger.error(`No se pudo enviar la confirmación a ${to}: ${(e as Error).message}`);
     }
