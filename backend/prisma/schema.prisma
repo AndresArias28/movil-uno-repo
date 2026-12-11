@@ -90,3 +90,26 @@ model OutboundMessage {
 
   @@index([clientId, sentAt])
 }
+
+enum Role {
+  ADMIN
+  CONDUCTOR
+}
+
+/// Persona que entra a la app: la administradora o un conductor. Entra con su celular y un PIN.
+model User {
+  id         String   @id @default(uuid())
+  role       Role
+  name       String
+  phone      String   @unique // 10 dígitos colombianos, ej. 3001234567
+  pinHash    String
+  active     Boolean  @default(true)
+  // Datos del conductor
+  plate      String?  @unique
+  carColor   String?
+  monthlyFee Int?     // pesos colombianos
+  dueDay     Int?     // día del mes en que vence la mensualidad (1-28)
+  available  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}

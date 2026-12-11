@@ -3,9 +3,19 @@ import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { HealthController } from './health/health.controller';
+import { AuthModule } from './auth/auth.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { RequestsModule } from './requests/requests.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, WhatsappModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    PrismaModule,
+    AuthModule,
+    RealtimeModule,
+    RequestsModule,
+    WhatsappModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}

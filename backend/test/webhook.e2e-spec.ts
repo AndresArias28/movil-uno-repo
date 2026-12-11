@@ -17,6 +17,7 @@ describe('Webhook de WhatsApp (e2e)', () => {
   beforeAll(async () => {
     process.env.WHATSAPP_APP_SECRET = SECRET;
     process.env.WHATSAPP_VERIFY_TOKEN = 'verif';
+    process.env.JWT_SECRET = 'jwt-prueba';
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MESSAGING_PROVIDER)
       .useValue({ sendText: async (to: string) => (sent.push(to), { id: `wamid.out.${sent.length}` }) })
