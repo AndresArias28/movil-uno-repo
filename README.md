@@ -7,7 +7,7 @@ Sistema de despacho de la cooperativa Uno-Móvil (Popayán): las solicitudes de 
 | `backend/` | API en NestJS + PostgreSQL (Prisma). Webhook de WhatsApp, clientes, solicitudes. |
 | `infra/` | Docker Compose + Caddy para el VPS. |
 | `docs/` | Guías. Empieza por [instalacion-vps.md](docs/instalacion-vps.md). |
-| `app/` | App Flutter (llega en la fase 1). |
+| `movil_uno/` | App Flutter Android: login y bandeja de la administradora. |
 
 ## Desarrollo local del backend
 
@@ -24,7 +24,7 @@ npm run test:e2e  # requiere la base de datos
 ## Estado
 
 - [x] Fase 0: webhook de WhatsApp que guarda clientes, solicitudes y mensajes, con respuesta automática.
-- [ ] Fase 1: bandeja en tiempo real en la app de la administradora.
+- [x] Fase 1: login y bandeja en tiempo real de la administradora, con simulador de mensajes.
 - [ ] Fase 2: app del conductor, asignación y confirmación al cliente.
 - [ ] Fase 3: mensualidades.
 - [ ] Fase 4: clientes e historial.

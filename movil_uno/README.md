@@ -1,16 +1,29 @@
-# movil_uno
+# App Uno-Móvil (Flutter, Android)
 
-A new Flutter project.
+Una sola app con dos roles: la administradora (bandeja de solicitudes) y el conductor (en la siguiente entrega).
 
-## Getting Started
+## Probar con el backend en tu PC
 
-This project is a starting point for a Flutter application.
+1. Levanta el backend (ver `../README.md`) con estas variables en `backend/.env`:
+   `JWT_SECRET=algo`, `ADMIN_PHONE=3001112222`, `ADMIN_PIN=4321`, `ENABLE_SIMULATOR=true`.
+2. Corre la app en el emulador apuntando a tu PC:
+   ```bash
+   flutter run --dart-define=API_URL=http://10.0.2.2:3000
+   ```
+   En un celular físico usa la IP de tu PC en la red wifi, por ejemplo `http://192.168.1.20:3000`.
+3. Entra con el celular y PIN de la administradora. En el menú (⋮) usa **Simular mensaje de prueba**: la solicitud aparece al instante en la bandeja.
 
-A few resources to get you started if this is your first Flutter project:
+## Contra el servidor
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+```bash
+flutter build apk --release   # usa https://api-unomovil.solemdev.com por defecto
+```
+El APK queda en `build/app/outputs/flutter-apk/app-release.apk`.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Pruebas
+
+```bash
+flutter test
+# Contra un backend real corriendo:
+API_URL=http://localhost:3000 ADMIN_PHONE=3001112222 ADMIN_PIN=4321 flutter test tool/smoke_realtime_test.dart
+```
