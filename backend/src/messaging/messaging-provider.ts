@@ -5,6 +5,21 @@
 export interface MessagingProvider {
   /** Devuelve el id del mensaje en el proveedor, o null si no se envió (proveedor sin configurar). */
   sendText(to: string, body: string): Promise<{ id: string } | null>;
+
+  /**
+   * Envía una plantilla aprobada. Es la única forma de escribirle a un cliente
+   * pasadas 24 horas desde su último mensaje.
+   */
+  sendTemplate(to: string, template: TemplateMessage): Promise<{ id: string } | null>;
+}
+
+export interface TemplateMessage {
+  /** Nombre exacto de la plantilla aprobada en Meta, ej. "hello_world". */
+  name: string;
+  /** Código de idioma con el que se aprobó, ej. "es_CO", "es" o "en_US". */
+  language: string;
+  /** Valores para {{1}}, {{2}}... del cuerpo, en orden. */
+  bodyParams?: string[];
 }
 
 export const MESSAGING_PROVIDER = Symbol('MESSAGING_PROVIDER');

@@ -1,11 +1,22 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, RequestStatus } from '@prisma/client';
+import { DeliveryStatus, Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MESSAGING_PROVIDER, MessagingProvider } from '../messaging/messaging-provider';
-import { ParsedEcho, ParsedMessage } from './webhook-parser';
+import { ParsedEcho, ParsedMessage, ParsedStatus } from './webhook-parser';
 
 const OPEN_STATUSES: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
+
+/**
+ * Estados que cada estado nuevo puede reemplazar. Meta no garantiza el orden ni la entrega única
+ * de los avisos: un "entregado" que llega después de "leído" no debe retroceder el estado.
+ */
+const REPLACEABLE: Record<DeliveryStatus, DeliveryStatus[]> = {
+  ENVIADO: [],
+  ENTREGADO: ['ENVIADO'],
+  LEIDO: ['ENVIADO', 'ENTREGADO'],
+  FALLIDO: ['ENVIADO', 'ENTREGADO'],
+};
 
 type Tx = Prisma.TransactionClient;
 
@@ -110,6 +121,28 @@ export class WhatsappService {
     }
   }
 
+  /**
+   * Actualiza el estado de entrega de un mensaje enviado por la API. Idempotente: repetir el
+   * mismo aviso o recibirlo fuera de orden no cambia nada. Mensajes desconocidos se ignoran.
+   */
+  async handleStatus(s: ParsedStatus): Promise<{ updated: boolean }> {
+    const { count } = await this.prisma.outboundMessage.updateMany({
+      where: {
+        waId: s.waId,
+        OR: [{ deliveryStatus: null }, { deliveryStatus: { in: REPLACEABLE[s.status] } }],
+      },
+      data: {
+        deliveryStatus: s.status,
+        deliveryStatusAt: s.at ?? new Date(),
+        errorCode: s.status === 'FALLIDO' ? s.errorCode ?? null : undefined,
+      },
+    });
+    if (s.status === 'FALLIDO') {
+      this.logger.warn(`Mensaje ${s.waId} no entregado: ${s.errorCode ?? '?'} ${s.errorTitle ?? ''}`.trim());
+    }
+    return { updated: count > 0 };
+  }
+
   async acknowledge(to: string, clientId: string, requestId?: string): Promise<void> {
     const text = this.config.get<string>(
       'AUTO_REPLY_TEXT',
@@ -119,10 +152,10 @@ export class WhatsappService {
       const sent = await this.messaging.sendText(to, text);
       if (!sent) return;
       await this.prisma.outboundMessage.create({
-        data: { waId: sent.id || null, clientId, requestId, source: 'SISTEMA', type: 'text', text },
+        data: { waId: sent.id || null, clientId, requestId, source: 'SISTEMA', type: 'text', text, deliveryStatus: 'ENVIADO' },
       });
     } catch (e) {
-      this.logger.error(`No se pudo enviar la confirmación a ${to}: ${(e as Error).message}`);
+      this.logger.error(`No se pudo enviar la confirmación al cliente ${clientId}: ${(e as Error).message}`);
     }
   }
 }

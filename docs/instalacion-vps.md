@@ -40,10 +40,12 @@ La primera compilación de la imagen puede tardar varios minutos con 2 GB de RAM
 
 ## 4. Conectar WhatsApp (Meta)
 
+Guía detallada de dónde sacar cada ID: [whatsapp-meta.md](whatsapp-meta.md).
+
 1. En [Meta for Developers](https://developers.facebook.com/apps), crea una app tipo **Business** ligada a la cuenta de Meta Business de la cooperativa y agrega el producto **WhatsApp**.
-2. En WhatsApp > Configuración de la API copia el **Phone number ID** y un token. Para producción crea un **usuario del sistema** en Meta Business con token permanente (el token temporal dura 24 horas).
+2. En WhatsApp > Configuración de la API copia el **Phone number ID**, el **WhatsApp Business Account ID** y un token. Para producción crea un **usuario del sistema** en Meta Business con token permanente (el token temporal dura 24 horas).
 3. En Configuración de la app > Básica copia el **App Secret**.
-4. Pon los tres valores en `infra/.env` y ejecuta `docker compose up -d`.
+4. Pon los valores en `infra/.env` y ejecuta `docker compose up -d`.
 5. En WhatsApp > Configuración > Webhook:
    - URL de devolución: `https://api-unomovil.solemdev.com/webhook/whatsapp`
    - Token de verificación: el mismo `WHATSAPP_VERIFY_TOKEN` del `.env`
