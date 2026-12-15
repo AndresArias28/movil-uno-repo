@@ -5,7 +5,7 @@ Los nombres de los menús pueden variar un poco; Meta cambia el panel con frecue
 
 ## 0. Antes de empezar
 
-1. Portafolio comercial (Meta Business) creado: "Uno movil popayan" en [business.facebook.com](https://business.facebook.com).
+1. Portafolio comercial (Meta Business) en [business.facebook.com](https://business.facebook.com). Por ahora se usa el de **Solem** para desarrollar (ver "Desarrollo con el portafolio de Solem" al final).
 2. En [developers.facebook.com/apps](https://developers.facebook.com/apps) → **Crear app** → caso de uso **Conectarse con clientes a través de WhatsApp** (o tipo **Business**) → asóciala al portafolio.
 3. En la app, agrega el producto **WhatsApp** si no quedó agregado. Meta crea una cuenta de WhatsApp Business de prueba con un número de prueba.
 
@@ -65,3 +65,13 @@ Con `messages` llegan los mensajes de los clientes y los estados de entrega (env
 
 - Ley 1581 de 2012: el primer mensaje al cliente debería enlazar la política de tratamiento de datos. Validarlo con quien lleve lo legal.
 - Meta exige que el cliente haya aceptado recibir mensajes (opt-in) antes de enviarle plantillas por iniciativa de la empresa.
+
+## Desarrollo con el portafolio de Solem (temporal)
+
+Mientras se crea el portafolio de la cooperativa, la app y la cuenta de WhatsApp Business de prueba quedan bajo el portafolio de **Solem**. Para el código no cambia nada: solo son valores del `.env`.
+
+- Usar **solo el número de prueba** que da Meta. No registrar el número real de la cooperativa en la cuenta de Solem: quedaría ligado a ella y habría que migrarlo.
+- Cuando exista el portafolio de la cooperativa, crear ahí la cuenta de WhatsApp Business definitiva (y su app, o agregar la cuenta a la misma app), registrar el número real **directamente en esa cuenta**, y cambiar en el `.env` `WHATSAPP_WABA_ID`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` (usuario del sistema del portafolio nuevo) y, si cambia la app, `WHATSAPP_APP_SECRET` y el webhook.
+- Las plantillas no pasan solas de una cuenta a otra: hay que crearlas y aprobarlas de nuevo en la definitiva.
+- Si el número real llegara a quedar en la cuenta de Solem, Meta permite moverlo a otra cuenta de WhatsApp Business ([guía de migración de números](https://developers.secure.facebook.com/docs/whatsapp/business-management-api/guides/migrating-phone-numbers-between-wabas-programmatically)), pero es un trámite que conviene evitar.
+- Los datos de los clientes que lleguen en esta etapa son de prueba. Si se prueba con clientes reales, Solem actúa como encargado del tratamiento de la cooperativa (Ley 1581): dejarlo por escrito.
