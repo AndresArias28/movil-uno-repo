@@ -6,8 +6,8 @@ Sistema de despacho de la cooperativa Uno-Móvil (Popayán): las solicitudes de 
 | --- | --- |
 | `backend/` | API en NestJS + PostgreSQL (Prisma). Webhook de WhatsApp, clientes, solicitudes. |
 | `infra/` | Docker Compose + Caddy para el VPS. |
-| `docs/` | Alcance, plan técnico y guías. Empieza por [alcance-funcional.md](docs/alcance-funcional.md), [plan-tecnico.md](docs/plan-tecnico.md) e [instalacion-vps.md](docs/instalacion-vps.md). |
-| `movil_uno/` | App Flutter para la administradora y los conductores (llega en la fase 1). |
+| `docs/` | Alcance, plan técnico y guías: [alcance-funcional.md](docs/alcance-funcional.md), [plan-tecnico.md](docs/plan-tecnico.md), [instalacion-vps.md](docs/instalacion-vps.md) e IDs de Meta en [whatsapp-meta.md](docs/whatsapp-meta.md). |
+| `movil_uno/` | App Flutter Android: la administradora y los conductores entran con el mismo login. |
 
 ## Desarrollo local del backend
 
@@ -26,7 +26,7 @@ npm run test:e2e  # requiere la base de datos
 Alcance detallado en [docs/alcance-funcional.md](docs/alcance-funcional.md); cómo se implementa, en [docs/plan-tecnico.md](docs/plan-tecnico.md).
 
 - [x] Fase 0: webhook de WhatsApp que guarda clientes, solicitudes y mensajes, con respuesta automática.
-- [ ] Fase 1: bandeja en tiempo real en la app de la administradora.
-- [ ] Fase 2: app del conductor. La solicitud se publica a todos, los interesados se reportan y la administradora asigna a uno a mano; avisos en las apps y confirmación al cliente por WhatsApp con el conductor y el móvil.
-- [ ] Fase 3: control de la mensualidad que los conductores pagan a Uno-Móvil y seguimiento de los que están en mora.
+- [x] Fase 1: login y bandeja en tiempo real de la administradora, con simulador de mensajes.
+- [x] Fase 2 (backend): la solicitud se publica a todos, los conductores se reportan interesados y la administradora asigna a uno; avisos en vivo y confirmación al cliente por WhatsApp con el conductor y el móvil. Falta la app del conductor.
+- [x] Fase 3 (backend): conductores, su mensualidad y el listado de los que están en mora. Falta la pantalla.
 - ~~Fase 4: clientes e historial~~ — fuera del alcance.

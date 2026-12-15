@@ -1,14 +1,28 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { hash } from 'bcrypt';
-import { Prisma } from '@prisma/client';
+import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Prisma, User } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthGuard, Roles } from '../auth/auth.guard';
-import { publicUser } from '../auth/auth.service';
 import { debt } from '../payments/debt';
 
-type DriverInput = { phone?: string; name?: string; password?: string; active?: boolean; movilNumber?: string; plate?: string; monthlyFee?: number | null };
-const validPhone = (phone: string) => /^\d{8,15}$/.test(phone);
+type DriverInput = {
+  phone?: string;
+  name?: string;
+  pin?: string;
+  active?: boolean;
+  plate?: string;
+  carColor?: string;
+  monthlyFee?: number | null;
+  dueDay?: number | null;
+};
+
+/** Nunca sale el hash del PIN hacia la app. */
+const publicUser = ({ pinHash, ...user }: User) => user;
+
+const validPhone = (phone: string) => /^\d{10}$/.test(phone);
+const validPin = (pin: string) => /^\d{4,8}$/.test(pin);
 const validFee = (fee: number | null | undefined) => fee == null || (Number.isInteger(fee) && fee >= 0);
+const validDueDay = (day: number | null | undefined) => day == null || (Number.isInteger(day) && day >= 1 && day <= 28);
 
 @Controller('drivers')
 @UseGuards(AuthGuard)
@@ -16,44 +30,81 @@ const validFee = (fee: number | null | undefined) => fee == null || (Number.isIn
 export class UsersController {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Conductores con su estado de mora, que se calcula al vuelo. */
   @Get()
   async list() {
-    const users = await this.prisma.user.findMany({ where: { role: 'CONDUCTOR' }, include: { payments: true }, orderBy: { name: 'asc' } });
-    return users.map((user) => ({ ...publicUser(user), debt: debt(user) }));
+    const drivers = await this.prisma.user.findMany({
+      where: { role: 'CONDUCTOR' },
+      include: { payments: { select: { period: true, amount: true } } },
+      orderBy: { name: 'asc' },
+    });
+    return drivers.map(({ payments, ...driver }) => ({ ...publicUser(driver), debt: debt({ ...driver, payments }) }));
   }
 
   @Get('debts')
   async debts() {
-    const users = await this.list();
-    return users.filter((user) => user.debt.overdue);
+    return (await this.list()).filter((d) => d.debt.overdue);
   }
 
   @Post()
   async create(@Body() body: DriverInput) {
-    if (!body?.phone || !validPhone(body.phone) || !body.name?.trim() || !body.password || body.password.length < 8 || !validFee(body.monthlyFee)) throw new BadRequestException('Teléfono, nombre, clave de al menos 8 caracteres y mensualidad válida son requeridos');
+    if (!body?.phone || !validPhone(body.phone)) throw new BadRequestException('El celular debe tener 10 dígitos');
+    if (!body.name?.trim()) throw new BadRequestException('Falta el nombre');
+    if (!body.pin || !validPin(body.pin)) throw new BadRequestException('El PIN debe tener entre 4 y 8 dígitos');
+    if (!validFee(body.monthlyFee) || !validDueDay(body.dueDay)) throw new BadRequestException('Mensualidad o día de vencimiento inválidos');
     try {
-      const user = await this.prisma.user.create({ data: { phone: body.phone, name: body.name.trim(), passwordHash: await hash(body.password, 12), role: 'CONDUCTOR', active: body.active, movilNumber: body.movilNumber, plate: body.plate, monthlyFee: body.monthlyFee } });
-      return publicUser(user);
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Teléfono ya registrado');
-      throw error;
+      const driver = await this.prisma.user.create({
+        data: {
+          role: 'CONDUCTOR',
+          phone: body.phone,
+          name: body.name.trim(),
+          pinHash: await bcrypt.hash(body.pin, 10),
+          active: body.active ?? true,
+          plate: body.plate?.trim() || null,
+          carColor: body.carColor?.trim() || null,
+          monthlyFee: body.monthlyFee ?? null,
+          dueDay: body.dueDay ?? null,
+        },
+      });
+      return publicUser(driver);
+    } catch (e) {
+      throw this.taken(e);
     }
   }
 
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() body: DriverInput) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
-    if (!user || user.role !== 'CONDUCTOR') throw new NotFoundException('Conductor inexistente');
-    if (body.phone !== undefined && !validPhone(body.phone) || body.name !== undefined && !body.name.trim() || body.password !== undefined && body.password.length < 8 || !validFee(body.monthlyFee)) throw new BadRequestException('Datos inválidos');
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() body: DriverInput) {
+    const driver = await this.prisma.user.findUnique({ where: { id } });
+    if (!driver || driver.role !== 'CONDUCTOR') throw new NotFoundException('Ese conductor no existe');
+    if (body.phone !== undefined && !validPhone(body.phone)) throw new BadRequestException('El celular debe tener 10 dígitos');
+    if (body.name !== undefined && !body.name.trim()) throw new BadRequestException('Falta el nombre');
+    if (body.pin !== undefined && !validPin(body.pin)) throw new BadRequestException('El PIN debe tener entre 4 y 8 dígitos');
+    if (!validFee(body.monthlyFee) || !validDueDay(body.dueDay)) throw new BadRequestException('Mensualidad o día de vencimiento inválidos');
     try {
-      const updated = await this.prisma.user.update({ where: { id }, data: {
-        phone: body.phone, name: body.name?.trim(), active: body.active, movilNumber: body.movilNumber, plate: body.plate, monthlyFee: body.monthlyFee,
-        ...(body.password ? { passwordHash: await hash(body.password, 12) } : {}),
-      } });
+      const updated = await this.prisma.user.update({
+        where: { id },
+        data: {
+          phone: body.phone,
+          name: body.name?.trim(),
+          active: body.active,
+          plate: body.plate?.trim() || undefined,
+          carColor: body.carColor?.trim() || undefined,
+          monthlyFee: body.monthlyFee,
+          dueDay: body.dueDay,
+          ...(body.pin ? { pinHash: await bcrypt.hash(body.pin, 10) } : {}),
+        },
+      });
       return publicUser(updated);
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Teléfono ya registrado');
-      throw error;
+    } catch (e) {
+      throw this.taken(e);
     }
+  }
+
+  private taken(e: unknown) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      const field = (e.meta?.target as string[] | undefined)?.[0];
+      return new ConflictException(field === 'plate' ? 'Esa placa ya está registrada' : 'Ese celular ya está registrado');
+    }
+    return e;
   }
 }

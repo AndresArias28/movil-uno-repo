@@ -1,52 +1,85 @@
 import 'package:flutter/material.dart';
-import 'api.dart';
-import 'models.dart';
-import 'login_page.dart';
-import 'admin/inbox_page.dart';
-import 'driver/feed_page.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const UnoMovilApp());
+import 'api/api_client.dart';
+import 'config.dart';
+import 'screens/driver_screen.dart';
+import 'screens/inbox_screen.dart';
+import 'screens/login_screen.dart';
+import 'state/inbox_controller.dart';
+import 'state/session.dart';
 
-class UnoMovilApp extends StatefulWidget {
-  const UnoMovilApp({super.key});
-  @override
-  State<UnoMovilApp> createState() => _UnoMovilAppState();
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('es_CO');
+  final prefs = await SharedPreferences.getInstance();
+  final session = Session(ApiClient(apiUrl), prefs);
+  runApp(UnoMovilApp(session: session, connect: (token) => SocketIoConnection(apiUrl, token)));
 }
 
-class _UnoMovilAppState extends State<UnoMovilApp> {
-  AppUser? user;
-  bool loading = true;
+class UnoMovilApp extends StatelessWidget {
+  const UnoMovilApp({super.key, required this.session, required this.connect});
+  final Session session;
+  final RealtimeConnection Function(String token) connect;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Uno-Móvil',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF5B800))),
+      home: ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          if (!session.loggedIn) return LoginScreen(session: session);
+          if (session.role == UserRole.admin) {
+            return _AdminHome(key: ValueKey(session.api.token), session: session, connect: connect);
+          }
+          return DriverScreen(
+            key: ValueKey(session.api.token),
+            session: session,
+            connection: connect(session.api.token!),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Crea la bandeja y su conexión en tiempo real mientras la administradora está dentro.
+class _AdminHome extends StatefulWidget {
+  const _AdminHome({super.key, required this.session, required this.connect});
+  final Session session;
+  final RealtimeConnection Function(String token) connect;
+
+  @override
+  State<_AdminHome> createState() => _AdminHomeState();
+}
+
+class _AdminHomeState extends State<_AdminHome> {
+  late final InboxController inbox;
+
   @override
   void initState() {
     super.initState();
-    Api.instance.restore().then((value) {
-      if (mounted)
-        setState(() {
-          user = value;
-          loading = false;
-        });
-    });
-  }
-
-  Future<void> logout() async {
-    await Api.instance.logout();
-    if (mounted) setState(() => user = null);
+    inbox = InboxController(
+      widget.session.api,
+      widget.connect(widget.session.api.token!),
+      onNewRequest: (_) {
+        HapticFeedback.heavyImpact();
+        SystemSound.play(SystemSoundType.alert);
+      },
+    )..start();
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Uno-Móvil',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff125b50)),
-      useMaterial3: true,
-    ),
-    home:
-        loading
-            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-            : user == null
-            ? LoginPage(onLogin: (value) => setState(() => user = value))
-            : user!.role == 'ADMIN'
-            ? InboxPage(onLogout: logout)
-            : FeedPage(onLogout: logout),
-  );
+  void dispose() {
+    inbox.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => InboxScreen(session: widget.session, inbox: inbox);
 }

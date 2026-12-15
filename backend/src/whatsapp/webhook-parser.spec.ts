@@ -1,5 +1,5 @@
 import { createHmac } from 'crypto';
-import { isValidSignature, parseEchoes, parseWebhook } from './webhook-parser';
+import { isValidSignature, parseEchoes, parseStatuses, parseWebhook } from './webhook-parser';
 
 const payload = (messages: any[]) => ({
   object: 'whatsapp_business_account',
@@ -44,5 +44,28 @@ describe('parseEchoes', () => {
       ] }],
     };
     expect(parseEchoes(body)).toEqual([expect.objectContaining({ waId: 'wamid.E', to: '573001112233', text: 'Listo' })]);
+  });
+});
+
+describe('parseStatuses', () => {
+  const body = (statuses: any[]) => ({
+    object: 'whatsapp_business_account',
+    entry: [{ changes: [{ field: 'messages', value: { statuses } }] }],
+  });
+
+  it('traduce los estados de Meta y no guarda el número del destinatario', () => {
+    const [s] = parseStatuses(body([{ id: 'wamid.O1', status: 'read', timestamp: '1764590200', recipient_id: '573001112233' }]));
+    expect(s).toEqual({ waId: 'wamid.O1', status: 'LEIDO', at: new Date(1764590200 * 1000), errorCode: undefined, errorTitle: undefined });
+    expect(JSON.stringify(s)).not.toContain('573001112233');
+  });
+
+  it('lee el código de error de un mensaje fallido', () => {
+    const [s] = parseStatuses(body([{ id: 'wamid.O2', status: 'failed', errors: [{ code: 131047, title: 'Re-engagement message' }] }]));
+    expect(s).toMatchObject({ status: 'FALLIDO', errorCode: 131047, errorTitle: 'Re-engagement message' });
+  });
+
+  it('ignora estados desconocidos y payloads sin estados', () => {
+    expect(parseStatuses(body([{ id: 'wamid.O3', status: 'deleted' }]))).toEqual([]);
+    expect(parseStatuses(payload([{ id: 'wamid.1', from: '573001112233', type: 'text', text: { body: 'hola' } }]))).toEqual([]);
   });
 });

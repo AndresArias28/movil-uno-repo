@@ -1,22 +1,49 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { compare } from 'bcrypt';
+import * as bcrypt from 'bcryptjs';
+import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
-export const publicUser = (user: { id: string; phone: string; name: string; role: string; active: boolean; movilNumber?: string | null; plate?: string | null; monthlyFee?: number | null; createdAt?: Date }) => ({
-  id: user.id, phone: user.phone, name: user.name, role: user.role, active: user.active,
-  movilNumber: user.movilNumber, plate: user.plate, monthlyFee: user.monthlyFee, createdAt: user.createdAt,
-});
+export interface AuthUser {
+  sub: string;
+  role: Role;
+  name: string;
+}
 
 @Injectable()
-export class AuthService {
-  constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService) {}
+export class AuthService implements OnModuleInit {
+  private readonly logger = new Logger(AuthService.name);
 
-  async login(phone: string, password: string) {
-    const user = phone && await this.prisma.user.findUnique({ where: { phone } });
-    if (!user || !user.active || !password || !(await compare(password, user.passwordHash))) {
-      throw new UnauthorizedException('Credenciales inválidas');
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** Crea la cuenta de la administradora la primera vez, con ADMIN_PHONE y ADMIN_PIN del .env. */
+  async onModuleInit() {
+    const phone = this.config.get<string>('ADMIN_PHONE');
+    const pin = this.config.get<string>('ADMIN_PIN');
+    if (!phone || !pin) return;
+    const exists = await this.prisma.user.findUnique({ where: { phone } });
+    if (exists) return;
+    await this.prisma.user.create({
+      data: { role: 'ADMIN', name: this.config.get('ADMIN_NAME', 'Administradora'), phone, pinHash: await bcrypt.hash(pin, 10) },
+    });
+    this.logger.log(`Cuenta de administradora creada para ${phone}`);
+  }
+
+  async login(phone: string, pin: string) {
+    const user = await this.prisma.user.findUnique({ where: { phone: (phone ?? '').trim() } });
+    if (!user || !user.active || !(await bcrypt.compare(pin ?? '', user.pinHash))) {
+      throw new UnauthorizedException('Celular o PIN incorrectos');
     }
-    return { token: await this.jwt.signAsync({ sub: user.id }), user: publicUser(user) };
+    const payload: AuthUser = { sub: user.id, role: user.role, name: user.name };
+    return { token: await this.jwt.signAsync(payload), user: { id: user.id, role: user.role, name: user.name } };
+  }
+
+  verify(token: string): Promise<AuthUser> {
+    return this.jwt.verifyAsync<AuthUser>(token);
   }
 }

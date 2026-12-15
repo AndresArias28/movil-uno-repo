@@ -18,6 +18,7 @@ describe('Webhook de WhatsApp (e2e)', () => {
     process.env.WHATSAPP_APP_SECRET = SECRET;
     process.env.JWT_SECRET = 'solo-pruebas-no-usar-en-produccion';
     process.env.WHATSAPP_VERIFY_TOKEN = 'verif';
+    process.env.JWT_SECRET = 'jwt-prueba';
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MESSAGING_PROVIDER)
       .useValue({ sendText: async (to: string) => (sent.push(to), { id: `wamid.out.${sent.length}` }) })
@@ -72,5 +73,14 @@ describe('Webhook de WhatsApp (e2e)', () => {
     expect(client.requests[0].answeredFromPhoneAt).not.toBeNull();
     const sources = client.outbound.map((o) => `${o.source}:${o.text}`).sort();
     expect(sources).toEqual(['CELULAR:Ya va el carro', expect.stringMatching(/^SISTEMA:Uno-Móvil/)]);
+  });
+
+  it('actualiza el estado de entrega de la confirmación sin retroceder', async () => {
+    const status = (st: string) => postChange({ field: 'messages', value: { statuses: [{ id: 'wamid.out.1', status: st, timestamp: '1764590300', recipient_id: phone }] } });
+    await status('delivered').expect(200);
+    await status('read').expect(200);
+    await status('delivered').expect(200); // llega tarde o repetido
+    const out = await prisma.outboundMessage.findUniqueOrThrow({ where: { waId: 'wamid.out.1' } });
+    expect(out.deliveryStatus).toBe('LEIDO');
   });
 });

@@ -1,15 +1,13 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
-import { AuthService, publicUser } from './auth.service';
-import { AuthGuard, AuthRequest } from './auth.guard';
+import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { AuthService } from './auth.service';
 
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('login')
-  login(@Body() body: { phone: string; password: string }) { return this.auth.login(body?.phone, body?.password); }
-
-  @Get('me')
-  @UseGuards(AuthGuard)
-  me(@Req() req: AuthRequest) { return publicUser(req.user); }
+  @HttpCode(200)
+  login(@Body() body: { phone: string; pin: string }) {
+    return this.auth.login(body?.phone, body?.pin);
+  }
 }

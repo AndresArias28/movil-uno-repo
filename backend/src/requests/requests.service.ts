@@ -1,106 +1,234 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { EventsService } from '../events/events.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 
-const detail = { client: true, messages: { orderBy: { receivedAt: 'asc' as const } }, outbound: { orderBy: { sentAt: 'asc' as const } }, interests: { include: { driver: { select: { id: true, name: true, phone: true, movilNumber: true, plate: true } } }, orderBy: { createdAt: 'asc' as const } }, assignedDriver: { select: { id: true, name: true, phone: true, movilNumber: true, plate: true } } };
+const OPEN: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
+
+const driverSelect = { id: true, name: true, phone: true, plate: true, carColor: true } satisfies Prisma.UserSelect;
+
+const summaryInclude = {
+  client: { select: { id: true, phone: true, profileName: true, _count: { select: { requests: true } } } },
+  messages: { orderBy: { receivedAt: 'desc' }, take: 1, select: { type: true, text: true, receivedAt: true } },
+  interests: { orderBy: { createdAt: 'asc' }, select: { createdAt: true, driver: { select: driverSelect } } },
+  assignedDriver: { select: driverSelect },
+} satisfies Prisma.ServiceRequestInclude;
+
+type Summary = Prisma.ServiceRequestGetPayload<{ include: typeof summaryInclude }>;
+
+/** Forma que recibe la app para cada solicitud en la bandeja. */
+function toSummary(r: Summary) {
+  return {
+    id: r.id,
+    status: r.status,
+    address: r.address,
+    latitude: r.latitude,
+    longitude: r.longitude,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    answeredFromPhoneAt: r.answeredFromPhoneAt,
+    client: {
+      id: r.client.id,
+      phone: r.client.phone,
+      name: r.client.profileName,
+      totalRequests: r.client._count.requests,
+    },
+    lastMessage: r.messages[0] ?? null,
+    assignedDriver: r.assignedDriver,
+    assignedAt: r.assignedAt,
+    interested: r.interests.map((i) => ({ ...i.driver, at: i.createdAt })),
+  };
+}
+
+export type RequestSummary = ReturnType<typeof toSummary>;
 
 @Injectable()
 export class RequestsService {
-  constructor(private readonly prisma: PrismaService, private readonly events: EventsService, private readonly whatsapp: WhatsappService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+    private readonly whatsapp: WhatsappService,
+  ) {}
 
-  list(status?: RequestStatus) {
-    if (status && !Object.values(RequestStatus).includes(status)) throw new BadRequestException('Estado inválido');
-    return this.prisma.serviceRequest.findMany({ where: status ? { status } : {}, include: { client: true, interests: true, assignedDriver: { select: { id: true, name: true, movilNumber: true } } }, orderBy: { createdAt: 'desc' } });
-  }
-  async one(id: string) {
-    const request = await this.prisma.serviceRequest.findUnique({ where: { id }, include: detail });
-    if (!request) throw new NotFoundException('Solicitud inexistente');
-    return request;
-  }
-  open() { return this.prisma.serviceRequest.findMany({ where: { status: 'PUBLICADA', assignedDriverId: null }, include: { client: true, interests: { select: { driverId: true, createdAt: true } } }, orderBy: { createdAt: 'desc' } }); }
-  mine(driverId: string) { return this.prisma.serviceRequest.findMany({ where: { assignedDriverId: driverId, status: { in: ['ASIGNADA', 'EN_CURSO'] } }, include: { client: true }, orderBy: { assignedAt: 'desc' } }); }
-
-  async reply(id: string, text: string) {
-    if (!text?.trim()) throw new BadRequestException('Escriba un mensaje');
-    const request = await this.one(id);
-    await this.whatsapp.sendToClient(request.clientId, id, text.trim());
-    this.events.emit({ type: 'reply', requestId: id, audience: 'ADMIN' });
-    return this.one(id);
-  }
-
-  async publish(id: string) {
-    const changed = await this.prisma.serviceRequest.updateMany({ where: { id, status: { in: ['NUEVA', 'CANCELADA'] }, assignedDriverId: null }, data: { status: 'PUBLICADA', publishedAt: new Date() } });
-    if (!changed.count) throw new ConflictException('No se puede publicar');
-    this.events.emit({ type: 'published', requestId: id, audience: 'ALL_DRIVERS' });
-    this.events.emit({ type: 'published', requestId: id, audience: 'ADMIN' });
-    return this.one(id);
+  /** Bandeja: abiertas (por defecto) o todas las de hoy. */
+  async list(scope: 'open' | 'today' = 'open'): Promise<RequestSummary[]> {
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+    const where: Prisma.ServiceRequestWhereInput =
+      scope === 'today' ? { createdAt: { gte: startOfDay } } : { status: { in: OPEN } };
+    const rows = await this.prisma.serviceRequest.findMany({
+      where,
+      include: summaryInclude,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return rows.map(toSummary);
   }
 
-  async interest(id: string, driverId: string) {
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        const request = await tx.serviceRequest.findUnique({ where: { id } });
-        if (!request || request.status !== 'PUBLICADA' || request.assignedDriverId) throw new ConflictException('Solicitud no disponible');
-        await tx.requestInterest.create({ data: { requestId: id, driverId } });
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Ya manifestó interés');
-      throw error;
+  async summary(id: string): Promise<RequestSummary> {
+    const r = await this.prisma.serviceRequest.findUnique({ where: { id }, include: summaryInclude });
+    if (!r) throw new NotFoundException();
+    return toSummary(r);
+  }
+
+  /** Detalle con la conversación completa (mensajes del cliente y respuestas). */
+  async detail(id: string) {
+    const r = await this.prisma.serviceRequest.findUnique({
+      where: { id },
+      include: {
+        ...summaryInclude,
+        messages: { orderBy: { receivedAt: 'asc' } },
+        outbound: { orderBy: { sentAt: 'asc' } },
+      },
+    });
+    if (!r) throw new NotFoundException();
+    const conversation = [
+      ...r.messages.map((m) => ({ id: m.id, direction: 'IN' as const, type: m.type, text: m.text, latitude: m.latitude, longitude: m.longitude, at: m.receivedAt })),
+      ...r.outbound.map((m) => ({ id: m.id, direction: 'OUT' as const, source: m.source, type: m.type, text: m.text, at: m.sentAt })),
+    ].sort((a, b) => a.at.getTime() - b.at.getTime());
+    const { messages, outbound, ...rest } = r;
+    return { ...toSummary({ ...rest, messages: messages.slice(-1).reverse() } as Summary), conversation };
+  }
+
+  async update(id: string, data: { address?: string; status?: RequestStatus }) {
+    const patch: Prisma.ServiceRequestUpdateInput = {};
+    if (data.address !== undefined) patch.address = data.address?.trim() || null;
+    if (data.status !== undefined) {
+      // En esta fase la administradora solo puede cancelar; asignar llega con la app del conductor.
+      // Avanzar el servicio es cosa del conductor; la administradora solo cancela.
+      if (data.status !== 'CANCELADA') throw new BadRequestException('Estado no permitido');
+      patch.status = 'CANCELADA';
+      patch.assignedDriver = { disconnect: true };
+      patch.assignedAt = null;
+      patch.startedAt = null;
+      patch.finishedAt = null;
     }
-    this.events.emit({ type: 'interest', requestId: id, audience: 'ADMIN' });
-    return { ok: true };
-  }
-  async withdraw(id: string, driverId: string) {
-    const request = await this.prisma.serviceRequest.findUnique({ where: { id } });
-    if (!request || request.status !== 'PUBLICADA') throw new ConflictException('Solicitud no disponible');
-    await this.prisma.requestInterest.deleteMany({ where: { requestId: id, driverId } });
-    this.events.emit({ type: 'interest', requestId: id, audience: 'ADMIN' });
-    return { ok: true };
-  }
-
-  async assign(id: string, driverId: string) {
-    if (!driverId) throw new BadRequestException('Conductor requerido');
-    const request = await this.prisma.$transaction(async (tx) => {
-      const current = await tx.serviceRequest.findUnique({ where: { id }, include: { interests: { include: { driver: true } }, client: true } });
-      if (!current) throw new NotFoundException('Solicitud inexistente');
-      if (!['NUEVA', 'PUBLICADA'].includes(current.status) || current.assignedDriverId) throw new ConflictException('Solicitud ya tomada');
-      const chosen = current.interests.find((interest) => interest.driverId === driverId && interest.driver.active);
-      if (!chosen) throw new BadRequestException('Conductor no interesado o inactivo');
-      const updated = await tx.serviceRequest.updateMany({ where: { id, status: { in: ['NUEVA', 'PUBLICADA'] }, assignedDriverId: null }, data: { status: 'ASIGNADA', assignedDriverId: driverId, assignedAt: new Date() } });
-      if (!updated.count) throw new ConflictException('Solicitud ya tomada');
-      return { current, chosen };
-    });
-    this.events.emit({ type: 'asignado', requestId: id, audience: 'DRIVER', driverId });
-    for (const other of request.current.interests.filter((i) => i.driverId !== driverId)) this.events.emit({ type: 'tomado', requestId: id, audience: 'DRIVER', driverId: other.driverId });
-    this.events.emit({ type: 'asignado', requestId: id, audience: 'ADMIN' });
-    await this.whatsapp.sendToClient(request.current.clientId, id, `Uno-Móvil: tu servicio está confirmado. Conductor: ${request.chosen.driver.name}. Móvil: ${request.chosen.driver.movilNumber ?? 'por confirmar'}.`);
-    return this.one(id);
-  }
-
-  async status(id: string, status: RequestStatus) {
-    if (status !== 'CANCELADA') throw new BadRequestException('Use las acciones del conductor para avanzar el servicio');
-    const old = await this.prisma.serviceRequest.findUnique({ where: { id } });
-    if (!old) throw new NotFoundException('Solicitud inexistente');
+    const previous = await this.prisma.serviceRequest.findUnique({ where: { id }, select: { assignedDriverId: true } });
+    if (!previous) throw new NotFoundException();
     await this.prisma.$transaction(async (tx) => {
-      const changed = await tx.serviceRequest.updateMany({ where: { id, status: { in: ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'] } }, data: { status, assignedDriverId: null, assignedAt: null, startedAt: null, finishedAt: null } });
-      if (!changed.count) throw new ConflictException('No se puede cancelar');
-      await tx.requestInterest.deleteMany({ where: { requestId: id } });
+      await tx.serviceRequest.update({ where: { id }, data: patch });
+      if (patch.status === 'CANCELADA') await tx.requestInterest.deleteMany({ where: { requestId: id } });
     });
-    const request = await this.one(id);
-    this.events.emit({ type: 'cancelada', requestId: id, audience: 'ADMIN' });
-    this.events.emit({ type: 'tomado', requestId: id, audience: 'ALL_DRIVERS' });
-    if (old.assignedDriverId) this.events.emit({ type: 'cancelada', requestId: id, audience: 'DRIVER', driverId: old.assignedDriverId });
-    return request;
+    if (patch.status === 'CANCELADA') {
+      this.realtime.toDrivers('request.taken', { id });
+      if (previous.assignedDriverId) this.realtime.toUser(previous.assignedDriverId, 'request.cancelled', { id });
+    }
+    return this.notifyChanged(id, false);
   }
-  async advance(id: string, driverId: string, action: 'start' | 'finish') {
-    const from = action === 'start' ? 'ASIGNADA' : 'EN_CURSO';
-    const to = action === 'start' ? 'EN_CURSO' : 'FINALIZADA';
-    const changed = await this.prisma.serviceRequest.updateMany({ where: { id, assignedDriverId: driverId, status: from }, data: { status: to, ...(action === 'start' ? { startedAt: new Date() } : { finishedAt: new Date() }) } });
-    if (!changed.count) throw new ConflictException('Viaje no disponible en este estado');
-    this.events.emit({ type: to.toLowerCase(), requestId: id, audience: 'ADMIN' });
-    this.events.emit({ type: to.toLowerCase(), requestId: id, audience: 'DRIVER', driverId });
-    return this.one(id);
+
+  /** Respuesta que la administradora le escribe al cliente desde la app. */
+  async reply(id: string, text: string): Promise<RequestSummary> {
+    if (!text?.trim()) throw new BadRequestException('Escriba un mensaje');
+    const r = await this.prisma.serviceRequest.findUnique({ where: { id }, select: { clientId: true } });
+    if (!r) throw new NotFoundException();
+    await this.whatsapp.sendToClient(r.clientId, id, text.trim());
+    return this.notifyChanged(id, false);
+  }
+
+  /** Lo que ve el conductor: publicadas y sin asignar. */
+  async listForDriver(): Promise<RequestSummary[]> {
+    const rows = await this.prisma.serviceRequest.findMany({
+      where: { status: 'PUBLICADA', assignedDriverId: null },
+      include: summaryInclude,
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return rows.map(toSummary);
+  }
+
+  /** El viaje que el conductor tiene a su cargo. */
+  async mine(driverId: string): Promise<RequestSummary | null> {
+    const r = await this.prisma.serviceRequest.findFirst({
+      where: { assignedDriverId: driverId, status: { in: ['ASIGNADA', 'EN_CURSO'] } },
+      include: summaryInclude,
+      orderBy: { assignedAt: 'desc' },
+    });
+    return r ? toSummary(r) : null;
+  }
+
+  /** El conductor se reporta interesado en el viaje. */
+  async interest(id: string, driverId: string) {
+    const r = await this.prisma.serviceRequest.findUnique({ where: { id }, select: { status: true, assignedDriverId: true } });
+    if (!r || r.status !== 'PUBLICADA' || r.assignedDriverId) throw new ConflictException('El viaje ya no está disponible');
+    try {
+      await this.prisma.requestInterest.create({ data: { requestId: id, driverId } });
+    } catch (e) {
+      // Reportarse dos veces no es un error para el conductor: ya quedó anotado.
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+    }
+    await this.notifyChanged(id, false);
+    return { ok: true };
+  }
+
+  async withdraw(id: string, driverId: string) {
+    await this.prisma.requestInterest.deleteMany({ where: { requestId: id, driverId } });
+    await this.notifyChanged(id, false);
+    return { ok: true };
+  }
+
+  /**
+   * La administradora asigna el viaje a uno de los interesados. Es la operación delicada:
+   * va en transacción y falla con 409 si alguien ya lo tomó, en vez de reasignar en silencio.
+   */
+  async assign(id: string, driverId: string): Promise<RequestSummary> {
+    if (!driverId) throw new BadRequestException('Falta el conductor');
+    const { clientId, driver, others } = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.serviceRequest.findUnique({
+        where: { id },
+        include: { interests: { include: { driver: true } } },
+      });
+      if (!current) throw new NotFoundException();
+      if (current.assignedDriverId || !['NUEVA', 'PUBLICADA'].includes(current.status)) {
+        throw new ConflictException('El viaje ya fue asignado o cancelado');
+      }
+      const chosen = current.interests.find((i) => i.driverId === driverId);
+      if (!chosen || !chosen.driver.active) throw new BadRequestException('Ese conductor no se reportó o está inactivo');
+      const changed = await tx.serviceRequest.updateMany({
+        where: { id, assignedDriverId: null, status: { in: ['NUEVA', 'PUBLICADA'] } },
+        data: { status: 'ASIGNADA', assignedDriverId: driverId, assignedAt: new Date() },
+      });
+      if (!changed.count) throw new ConflictException('El viaje ya fue asignado');
+      return {
+        clientId: current.clientId,
+        driver: chosen.driver,
+        others: current.interests.filter((i) => i.driverId !== driverId).map((i) => i.driverId),
+      };
+    });
+
+    const summary = await this.notifyChanged(id, false);
+    this.realtime.toUser(driverId, 'request.assigned', summary);
+    for (const other of others) this.realtime.toUser(other, 'request.taken', { id });
+    this.realtime.toDrivers('request.taken', { id });
+    // Fuera de la transacción: si Meta falla, la asignación no se deshace.
+    const car = [driver.plate, driver.carColor].filter(Boolean).join(' ');
+    await this.whatsapp.sendToClient(
+      clientId,
+      id,
+      `Uno-Móvil: tu servicio está confirmado. Conductor: ${driver.name}${car ? `. Móvil: ${car}` : ''}. Teléfono: ${driver.phone}.`,
+    );
+    return summary;
+  }
+
+  /** El conductor reporta que arrancó o que terminó el viaje. */
+  async advance(id: string, driverId: string, action: 'start' | 'finish'): Promise<RequestSummary> {
+    const from: RequestStatus = action === 'start' ? 'ASIGNADA' : 'EN_CURSO';
+    const to: RequestStatus = action === 'start' ? 'EN_CURSO' : 'FINALIZADA';
+    const changed = await this.prisma.serviceRequest.updateMany({
+      where: { id, assignedDriverId: driverId, status: from },
+      data: { status: to, ...(action === 'start' ? { startedAt: new Date() } : { finishedAt: new Date() }) },
+    });
+    if (!changed.count) throw new ConflictException('El viaje no está en ese estado');
+    const summary = await this.notifyChanged(id, false);
+    this.realtime.toUser(driverId, 'request.updated', summary);
+    return summary;
+  }
+
+  /** Avisa a la bandeja de la administradora que una solicitud se creó o cambió. */
+  async notifyChanged(id: string, isNew: boolean) {
+    const s = await this.summary(id);
+    this.realtime.toAdmins(isNew ? 'request.created' : 'request.updated', s);
+    if (isNew) this.realtime.toDrivers('request.published', s);
+    return s;
   }
 }

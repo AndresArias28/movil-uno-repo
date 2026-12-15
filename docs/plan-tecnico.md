@@ -1,9 +1,10 @@
 # Plan técnico (fases 1 a 3)
 
 Qué hay que agregar al código para cumplir [alcance-funcional.md](alcance-funcional.md).
-Punto de partida: la fase 0 está hecha (webhook, clientes, solicitudes, mensajes, coexistencia).
-Falta todo lo demás: no hay usuarios, ni autenticación, ni tiempo real, y `movil_uno/` sigue
-siendo la plantilla de `flutter create`.
+**Estado: implementado.** Fases 1, 2 y 3 en el backend; en la app, el login, la bandeja de la
+administradora con asignación, la pantalla del conductor y la de conductores y mensualidades.
+Este documento quedó actualizado con las decisiones que terminaron en el código, que en dos
+puntos no son las que se habían planteado.
 
 Principio: lo mínimo que cumple el alcance. Un VPS de 2 GB, una cooperativa de un pueblo,
 decenas de viajes al día. Nada diseñado para escalar a miles.
@@ -14,84 +15,34 @@ decenas de viajes al día. Nada diseñado para escalar a miles.
 | --- | --- | --- |
 | Apps | **Una sola app Flutter** con dos pantallas de inicio según el rol | Comparten login, red y modelos. Dos proyectos separados serían el doble de trabajo para la misma funcionalidad. Se entregan dos APK o uno solo, da igual. |
 | Usuarios | **Una tabla `User` con `role`** (ADMIN / CONDUCTOR) | Un solo login, un solo guard. Tablas separadas de administradoras y conductores obligan a duplicar la autenticación. |
-| Autenticación | **Teléfono + contraseña → JWT de larga duración** (`@nestjs/jwt`, `bcrypt`) | Sin refresh tokens ni recuperación de contraseña: la administradora reinicia la clave de un conductor. Se descartó el código por WhatsApp porque fuera de la ventana de 24 h Meta exige plantilla aprobada y cobra cada envío. |
-| Tiempo real | **SSE** (`@Sse` de Nest, ya viene) sobre un `EventEmitter` en memoria | Es HTTP normal: pasa por Caddy sin configurar nada y Flutter lo lee con `http`. Se descartó WebSocket/socket.io (dependencia en los dos lados) y FCM (proyecto de Firebase, `google-services.json`, certificados). |
+| Autenticación | **Celular de 10 dígitos + PIN numérico → JWT de 30 días** (`@nestjs/jwt`, `bcryptjs`) | Un PIN es más fácil de usar en la calle que una contraseña. `bcryptjs` y no `bcrypt` porque el nativo no compila en Windows. Sin recuperación: la administradora le pone un PIN nuevo al conductor. Se descartó el código por WhatsApp porque fuera de la ventana de 24 h Meta exige plantilla aprobada y cobra cada envío. |
+| Tiempo real | **WebSocket con socket.io** (`@nestjs/websockets`), con salas `admins`, `drivers` y `user:<id>` | Se había planteado SSE, pero la fase 1 ya se construyó con socket.io en las dos puntas y funciona: cambiarlo sería rehacer trabajo bueno para ganar nada. Las salas por usuario resuelven el aviso al conductor elegido. Se descartó FCM (proyecto de Firebase, `google-services.json`, certificados). |
 | Notificación con la app cerrada | **No entra** | El alcance dice "conductor con la app abierta y en servicio". Si después se necesita avisar con la app cerrada, eso es FCM y es trabajo aparte. |
 | Mapas | **Dirección en texto + botón "abrir en Google Maps"** (`url_launcher`) | Sin SDK de mapas, sin API key, sin cobro. La administradora decide la cercanía con su propio criterio, así que no hay que dibujar nada. |
 | Estado en Flutter | `StreamBuilder` + `ValueNotifier` + `http` | No hace falta bloc ni riverpod para cuatro pantallas. |
-| Móvil del conductor | **Campos en `User`** (`movilNumber`, `plate`) | Alcanza para informarle al cliente el carro asignado. `shortcut: un conductor, un móvil; si la cooperativa empieza a rotar carros entre conductores, pasa a tabla `Vehicle`.` |
+| Móvil del conductor | **Campos en `User`** (`plate`, `carColor`) | Es lo que el cliente necesita para reconocer el carro en la calle. Sin número interno de móvil: la placa ya identifica el carro. `shortcut: un conductor, un carro; si la cooperativa empieza a rotar carros entre conductores, pasa a tabla Vehicle.` |
 
-## Cambios en la base de datos (`backend/prisma/schema.prisma`)
+## Base de datos
 
-Una sola migración para las fases 1 y 2, otra para la 3.
+El esquema real está en `backend/prisma/schema.prisma`. Lo que se agregó:
 
-```prisma
-enum Role { ADMIN, CONDUCTOR }
+- `User` (migración `20261211034737_usuarios`): administradora y conductores en una sola tabla,
+  con `role`, `pinHash`, `plate`, `carColor`, `monthlyFee`, `dueDay` y `active`.
+- `RequestInterest` y `DriverPayment`, y en `ServiceRequest` los campos `publishedAt`,
+  `assignedDriverId`, `assignedAt`, `startedAt` y `finishedAt`
+  (migración `20261214120000_asignacion_y_mensualidades`).
 
-model User {
-  id           String   @id @default(uuid())
-  phone        String   @unique          // E.164 sin "+", igual que Client.phone
-  name         String
-  passwordHash String
-  role         Role
-  active       Boolean  @default(true)
-  movilNumber  String?                   // sólo conductores
-  plate        String?
-  monthlyFee   Int?                      // fase 3, en pesos
-  interests    RequestInterest[]
-  assigned     ServiceRequest[]
-  payments     DriverPayment[]
-  createdAt    DateTime @default(now())
-}
-
-/// Un conductor se reportó interesado en una solicitud.
-model RequestInterest {
-  id        String         @id @default(uuid())
-  requestId String
-  request   ServiceRequest @relation(fields: [requestId], references: [id])
-  driverId  String
-  driver    User           @relation(fields: [driverId], references: [id])
-  createdAt DateTime       @default(now())
-  @@unique([requestId, driverId])        // no se puede reportar dos veces
-}
-
-/// Fase 3: pago de la mensualidad de un conductor.
-model DriverPayment {
-  id       String   @id @default(uuid())
-  driverId String
-  driver   User     @relation(fields: [driverId], references: [id])
-  period   String                        // "2026-12"
-  amount   Int
-  paidAt   DateTime @default(now())
-  note     String?
-  @@unique([driverId, period])           // un pago por mes
-}
-```
-
-Y en `ServiceRequest`, campos nuevos:
-
-```prisma
-  publishedAt      DateTime?
-  assignedDriverId String?
-  assignedDriver   User?    @relation(fields: [assignedDriverId], references: [id])
-  assignedAt       DateTime?
-  startedAt        DateTime?
-  finishedAt       DateTime?
-  interests        RequestInterest[]
-  @@index([assignedDriverId, createdAt])
-```
-
-La mora **no se guarda**: se calcula consultando los meses transcurridos desde `createdAt` del
-conductor contra sus `DriverPayment`. Así no hay tarea programada ni estado que se desincronice.
+La mora **no se guarda**: `src/payments/debt.ts` la calcula con los meses transcurridos y los
+pagos registrados. Así no hay tarea programada ni estado que se desincronice.
 
 ## Backend: módulos nuevos
 
 ```
-src/auth/      login, JWT, guard de rol
-src/users/     alta y edición de conductores (sólo ADMIN)
-src/requests/  bandeja, interés, asignación, avance
-src/events/    EventEmitter + endpoint SSE
-src/payments/  fase 3: pagos y mora
+src/auth/      login con PIN, JWT, guard de rol
+src/users/     alta y edición de conductores, con su mora (sólo ADMIN)
+src/requests/  bandeja, respuesta al cliente, interés, asignación, avance
+src/realtime/  gateway de socket.io con las salas admins / drivers / user:<id>
+src/payments/  fase 3: registro de pagos
 ```
 
 ### Endpoints
@@ -100,11 +51,10 @@ src/payments/  fase 3: pagos y mora
 | --- | --- | --- | --- |
 | POST | `/auth/login` | — | Teléfono + contraseña → JWT |
 | GET | `/auth/me` | ambos | Datos del usuario y su rol |
-| GET | `/events` | ambos | SSE. Al ADMIN le llegan los eventos de todas las solicitudes; al CONDUCTOR, las publicadas y lo suyo |
+| WS | `/` (socket.io, token en `auth.token`) | ambos | Eventos `request.created`, `request.updated`, `request.published`, `request.assigned`, `request.taken`, `request.cancelled` |
 | GET | `/requests` | admin | Bandeja, filtrable por estado |
 | GET | `/requests/:id` | admin | Detalle: cliente, mensajes, ubicación y **conductores interesados** |
 | POST | `/requests/:id/reply` | admin | Responderle al cliente por WhatsApp |
-| POST | `/requests/:id/publish` | admin | Publicarla a los conductores (o automático al crearse, ver abajo) |
 | POST | `/requests/:id/assign` | admin | **Asignar a un conductor interesado** |
 | PATCH | `/requests/:id/status` | admin | Cambiar estado / cancelar |
 | GET | `/requests/open` | conductor | Solicitudes publicadas y sin asignar |
@@ -116,10 +66,10 @@ src/payments/  fase 3: pagos y mora
 | GET | `/drivers/debts` | admin | **Conductores en mora**, con meses y monto |
 | POST | `/drivers/:id/payments` | admin | Registrar un pago |
 
-**Publicación**: la solicitud se publica sola al crearse en el webhook (el cliente pidió el
-carro, los conductores deben verlo de inmediato), y `POST /publish` queda para republicar a mano
-si la administradora la había cancelado. Un paso manual de publicación sólo agrega trabajo a la
-oficina.
+**Publicación**: la solicitud nace `PUBLICADA` en el webhook (el cliente pidió el carro, los
+conductores deben verlo de inmediato). No hay endpoint de publicar: un paso manual sólo le
+agregaría trabajo a la oficina. Cancelar libera al conductor y borra los intereses, así que
+volver a pedir el carro abre una solicitud nueva.
 
 ### Lo delicado: asignar
 
@@ -129,8 +79,8 @@ Es la única lógica con riesgo real y va en una transacción:
    asignada → **409**, no se reasigna en silencio.
 2. Verificar que el conductor esté entre los interesados y activo.
 3. Marcar `ASIGNADA`, `assignedDriverId`, `assignedAt`.
-4. Emitir los eventos: `asignado` al conductor elegido, `tomado` a los otros interesados,
-   `asignado` a la administradora.
+4. Emitir los eventos: `request.assigned` al conductor elegido, `request.taken` a los demás y a
+   la sala de conductores, `request.updated` a la administradora.
 5. Mandarle el WhatsApp al cliente con el nombre del conductor y el móvil, **fuera de la
    transacción** (igual que hace hoy `acknowledge`): si Meta falla, la asignación no se deshace.
 
@@ -139,51 +89,46 @@ Se generaliza a `sendToClient(clientId, requestId, text)` y la usan la confirmac
 y la respuesta manual de la administradora. Nada toca la Cloud API directamente: todo pasa por
 `MessagingProvider`, que ya existe.
 
-### Pruebas que sí hacen falta
+### Pruebas
 
-- Asignar: feliz, solicitud ya asignada (409), conductor no interesado (400), interés de los
-  demás cerrado.
-- Mora: conductor sin pagos, al día, y con un mes pendiente.
-- Login: contraseña mala, usuario inactivo.
+Están en `src/requests/requests.service.spec.ts`, `src/payments/debt.spec.ts` y
+`src/auth/auth.service.spec.ts`:
 
-El resto (listados, CRUD) no justifica prueba.
+- Asignar: caso feliz, ya asignada (409), carrera perdida dentro de la transacción (409),
+  conductor que no se reportó (400) e inactivo (400).
+- Mora: sin pagos, al día y con un mes pendiente.
+- Login: PIN incorrecto y usuario inactivo.
+
+El resto (listados, CRUD) no justifica prueba. `npm test` en `backend/` las corre todas; el
+`test:e2e` necesita la base de datos.
 
 ## App Flutter
 
-Dependencias nuevas: `http`, `flutter_secure_storage` (el token no va en
-`shared_preferences`), `url_launcher`. Nada más.
+Un solo APK. Dependencias: `http`, `socket_io_client`, `shared_preferences`, `url_launcher`,
+`intl`.
 
 ```
 lib/
-  api.dart          cliente HTTP + token + stream SSE
-  models.dart       Request, Driver, Interest
-  login_page.dart
-  admin/inbox_page.dart     bandeja en vivo
-  admin/request_page.dart   detalle, interesados, botón Asignar
-  admin/drivers_page.dart   conductores, móvil, mensualidad, mora (fase 3)
-  driver/feed_page.dart     solicitudes publicadas + "Me interesa"
-  driver/trip_page.dart     viaje asignado, en curso, finalizar
+  api/api_client.dart        HTTP + token, con tiempos de espera cortos
+  models/                    ServiceRequest, DriverInfo, Driver
+  state/session.dart         sesión guardada en el teléfono
+  state/inbox_controller.dart bandeja en vivo; al reconectar recarga todo
+  screens/login_screen.dart
+  screens/inbox_screen.dart        bandeja de la administradora
+  screens/request_detail_screen.dart  conversación, respuesta, interesados y Asignar
+  screens/drivers_screen.dart      conductores, mensualidad y mora (fase 3)
+  screens/driver_screen.dart       viajes disponibles y el viaje del conductor
+  screens/simulator_sheet.dart     mensajes de prueba sin WhatsApp
 ```
 
-Al abrir sesión, la app elige pantalla según el rol. La bandeja y el feed se pintan con
-`StreamBuilder` sobre el SSE, con una carga inicial por HTTP; si el stream se cae, reconecta y
-recarga.
-
-## Orden de trabajo
-
-1. **Auth + usuarios** (backend). Sin esto no hay nada que mostrar. Semilla: una administradora.
-2. **Flutter: login + bandeja** leyendo `/requests` por HTTP, sin tiempo real todavía.
-3. **SSE** y la bandeja en vivo. — *cierra la fase 1*
-4. **Interés y asignación** en el backend, con sus pruebas, y el WhatsApp de confirmación.
-5. **Flutter: app del conductor** (feed, "me interesa", viaje) y el botón Asignar en el detalle.
-   — *cierra la fase 2*
-6. **Pagos y mora**, backend y pantalla. — *cierra la fase 3*
+Al entrar, `main.dart` elige pantalla según el rol. La bandeja y la pantalla del conductor se
+actualizan con los eventos del gateway; si la conexión se cae, al volver recargan por HTTP.
 
 ## Límites conocidos
 
-- El `EventEmitter` es en memoria: sirve con **un solo contenedor de API**, que es lo que hay en
-  `infra/docker-compose.yml`. `shortcut: si algún día se levanta una segunda instancia, hay que
-  pasar los eventos por Postgres LISTEN/NOTIFY o Redis.`
+- Las salas de socket.io viven en memoria: sirven con **un solo contenedor de API**, que es lo
+  que hay en `infra/docker-compose.yml`. `shortcut: si algún día se levanta una segunda
+  instancia, hay que ponerle a socket.io un adaptador de Redis.`
 - Con la app cerrada el conductor no se entera de nada hasta que la abre.
 - Sin histórico de reasignaciones: si la administradora se equivoca, se cancela y se publica de
   nuevo.

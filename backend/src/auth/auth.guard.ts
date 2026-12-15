@@ -1,28 +1,26 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, SetMetadata, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
-import { Role, User } from '@prisma/client';
-import { Request } from 'express';
-import { PrismaService } from '../prisma/prisma.service';
+import { Role } from '@prisma/client';
+import { AuthService } from './auth.service';
 
-export const Roles = (...roles: Role[]) => SetMetadata('roles', roles);
-export type AuthRequest = Request & { user: User };
+export const ROLES_KEY = 'roles';
+/** Restringe un endpoint a ciertos roles. Sin este decorador basta con estar autenticado. */
+export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService, private readonly reflector: Reflector) {}
+  constructor(private readonly auth: AuthService, private readonly reflector: Reflector) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context.switchToHttp().getRequest<AuthRequest>();
-    const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
-    if (!token) throw new UnauthorizedException();
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    const req = ctx.switchToHttp().getRequest();
+    const header: string | undefined = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
     try {
-      const payload = await this.jwt.verifyAsync<{ sub: string }>(token);
-      const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
-      if (!user?.active) throw new UnauthorizedException();
-      req.user = user;
-    } catch { throw new UnauthorizedException(); }
-    const roles = this.reflector.getAllAndOverride<Role[]>('roles', [context.getHandler(), context.getClass()]);
+      req.user = await this.auth.verify(header.slice(7));
+    } catch {
+      throw new UnauthorizedException();
+    }
+    const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (roles && !roles.includes(req.user.role)) throw new ForbiddenException();
     return true;
   }

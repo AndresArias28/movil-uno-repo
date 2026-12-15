@@ -30,50 +30,6 @@ enum RequestStatus {
   CANCELADA
 }
 
-enum Role {
-  ADMIN
-  CONDUCTOR
-}
-
-model User {
-  id           String @id @default(uuid())
-  phone        String @unique
-  name         String
-  passwordHash String
-  role         Role
-  active       Boolean @default(true)
-  movilNumber  String?
-  plate        String?
-  monthlyFee   Int?
-  interests    RequestInterest[]
-  assigned     ServiceRequest[]
-  payments     DriverPayment[]
-  createdAt    DateTime @default(now())
-}
-
-model RequestInterest {
-  id        String @id @default(uuid())
-  requestId String
-  request   ServiceRequest @relation(fields: [requestId], references: [id])
-  driverId  String
-  driver    User @relation(fields: [driverId], references: [id])
-  createdAt DateTime @default(now())
-
-  @@unique([requestId, driverId])
-}
-
-model DriverPayment {
-  id       String @id @default(uuid())
-  driverId String
-  driver   User @relation(fields: [driverId], references: [id])
-  period   String
-  amount   Int
-  paidAt   DateTime @default(now())
-  note     String?
-
-  @@unique([driverId, period])
-}
-
 /// Solicitud de servicio. Agrupa los mensajes que el cliente envía mientras está abierta.
 model ServiceRequest {
   id        String           @id @default(uuid())
@@ -126,6 +82,13 @@ enum OutboundSource {
   CELULAR // enviado a mano desde la app WhatsApp Business (eco de coexistencia)
 }
 
+enum DeliveryStatus {
+  ENVIADO
+  ENTREGADO
+  LEIDO
+  FALLIDO
+}
+
 /// Mensaje enviado al cliente, por el sistema o desde el celular.
 model OutboundMessage {
   id        String          @id @default(uuid())
@@ -139,6 +102,62 @@ model OutboundMessage {
   text      String?
   raw       Json?
   sentAt    DateTime        @default(now())
+  /// Último estado de entrega informado por Meta (solo mensajes enviados por la API).
+  deliveryStatus   DeliveryStatus?
+  deliveryStatusAt DateTime?
+  /// Código de error de Meta cuando el estado es FALLIDO (ej. 131047: pasaron las 24 horas).
+  errorCode        Int?
 
   @@index([clientId, sentAt])
+}
+
+enum Role {
+  ADMIN
+  CONDUCTOR
+}
+
+/// Persona que entra a la app: la administradora o un conductor. Entra con su celular y un PIN.
+model User {
+  id         String   @id @default(uuid())
+  role       Role
+  name       String
+  phone      String   @unique // 10 dígitos colombianos, ej. 3001234567
+  pinHash    String
+  active     Boolean  @default(true)
+  // Datos del conductor
+  plate      String?  @unique
+  carColor   String?
+  monthlyFee Int?     // pesos colombianos
+  dueDay     Int?     // día del mes en que vence la mensualidad (1-28)
+  available  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  interests  RequestInterest[]
+  assigned   ServiceRequest[]
+  payments   DriverPayment[]
+}
+
+/// Un conductor se reportó interesado en una solicitud. La administradora elige entre estos.
+model RequestInterest {
+  id        String         @id @default(uuid())
+  requestId String
+  request   ServiceRequest @relation(fields: [requestId], references: [id])
+  driverId  String
+  driver    User           @relation(fields: [driverId], references: [id])
+  createdAt DateTime       @default(now())
+
+  @@unique([requestId, driverId]) // nadie se reporta dos veces al mismo viaje
+}
+
+/// Pago de la mensualidad que el conductor le hace a Uno-Móvil. La mora se calcula, no se guarda.
+model DriverPayment {
+  id       String   @id @default(uuid())
+  driverId String
+  driver   User     @relation(fields: [driverId], references: [id])
+  period   String   // "2026-12"
+  amount   Int      // pesos colombianos
+  paidAt   DateTime @default(now())
+  note     String?
+
+  @@unique([driverId, period]) // un pago por mes
 }

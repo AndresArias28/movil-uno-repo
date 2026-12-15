@@ -4,13 +4,18 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import { WhatsappService } from './whatsapp.service';
-import { isValidSignature, parseEchoes, parseWebhook } from './webhook-parser';
+import { RequestsService } from '../requests/requests.service';
+import { isValidSignature, parseEchoes, parseStatuses, parseWebhook } from './webhook-parser';
 
 @Controller('webhook/whatsapp')
 export class WhatsappController {
   private readonly logger = new Logger(WhatsappController.name);
 
-  constructor(private readonly service: WhatsappService, private readonly config: ConfigService) {}
+  constructor(
+    private readonly service: WhatsappService,
+    private readonly requests: RequestsService,
+    private readonly config: ConfigService,
+  ) {}
 
   /** Verificación que hace Meta al registrar el webhook. */
   @Get()
@@ -38,14 +43,24 @@ export class WhatsappController {
     }
     for (const msg of parseWebhook(body)) {
       const result = await this.service.handle(msg);
-      this.logger.log(`Mensaje ${msg.waId} de ${msg.from}: ${JSON.stringify(result)}`);
+      // Ley 1581: en los registros va el id interno del cliente, nunca su número.
+      this.logger.log(`Mensaje ${msg.waId}: ${JSON.stringify(result)}`);
+      if (result.requestId) {
+        await this.requests.notifyChanged(result.requestId, result.newRequest).catch((e) => this.logger.error(e));
+      }
       if (result.newRequest && result.clientId) {
         void this.service.acknowledge(msg.from, result.clientId, result.requestId);
       }
     }
     for (const echo of parseEchoes(body)) {
       const result = await this.service.handleEcho(echo);
-      this.logger.log(`Respuesta desde el celular ${echo.waId} a ${echo.to}: ${JSON.stringify(result)}`);
+      this.logger.log(`Respuesta desde el celular ${echo.waId}: ${JSON.stringify(result)}`);
+      if (result.requestId) {
+        await this.requests.notifyChanged(result.requestId, false).catch((e) => this.logger.error(e));
+      }
+    }
+    for (const status of parseStatuses(body)) {
+      await this.service.handleStatus(status);
     }
     return { ok: true };
   }

@@ -1,8 +1,7 @@
-import { Module } from '@nestjs/common';
-import { AuthModule } from '../auth/auth.module';
-import { WhatsappModule } from '../whatsapp/whatsapp.module';
-import { RequestsController } from './requests.controller';
+import { Global, Module } from '@nestjs/common';
 import { RequestsService } from './requests.service';
+import { RequestsController } from './requests.controller';
 
-@Module({ imports: [AuthModule, WhatsappModule], controllers: [RequestsController], providers: [RequestsService] })
+@Global()
+@Module({ controllers: [RequestsController], providers: [RequestsService], exports: [RequestsService] })
 export class RequestsModule {}
