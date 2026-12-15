@@ -28,10 +28,11 @@ export class AuthService implements OnModuleInit {
     if (!phone || !pin) return;
     const exists = await this.prisma.user.findUnique({ where: { phone } });
     if (exists) return;
-    await this.prisma.user.create({
+    const admin = await this.prisma.user.create({
       data: { role: 'ADMIN', name: this.config.get('ADMIN_NAME', 'Administradora'), phone, pinHash: await bcrypt.hash(pin, 10) },
     });
-    this.logger.log(`Cuenta de administradora creada para ${phone}`);
+    // Ley 1581: se registra el id interno, nunca el celular.
+    this.logger.log(`Cuenta de administradora creada (id ${admin.id})`);
   }
 
   async login(phone: string, pin: string) {

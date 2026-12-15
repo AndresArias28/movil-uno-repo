@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MessagingProvider, TemplateMessage } from '../messaging/messaging-provider';
+import { maskPhones } from '../common/redact';
 
 const GRAPH_URL = 'https://graph.facebook.com';
 const DEFAULT_VERSION = 'v26.0';
@@ -91,7 +92,7 @@ export class WhatsappCloudProvider implements MessagingProvider {
     if (!res.ok) {
       // Solo se conservan código y mensaje: el cuerpo completo puede repetir el número del destinatario.
       const err = (await res.json().catch(() => null)) as { error?: { code?: number; message?: string } } | null;
-      throw new WhatsappApiError(res.status, err?.error?.code, err?.error?.message?.replace(/\+?\d{7,}/g, '***'));
+      throw new WhatsappApiError(res.status, err?.error?.code, err?.error?.message && maskPhones(err.error.message));
     }
     return (await res.json()) as T;
   }

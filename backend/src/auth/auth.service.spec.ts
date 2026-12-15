@@ -31,3 +31,19 @@ describe('login', () => {
     await expect(service.login('3001234567', '1234')).rejects.toThrow('Celular o PIN incorrectos');
   });
 });
+
+describe('onModuleInit', () => {
+  it('crea la cuenta de la administradora sin dejar su celular en el registro', async () => {
+    const prisma = { user: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'adm-1' }) } };
+    const env: Record<string, string> = { ADMIN_PHONE: '3001234567', ADMIN_PIN: '4321' };
+    const config = { get: jest.fn((k: string, d?: unknown) => env[k] ?? d) };
+    const service = new AuthService(prisma as any, {} as any, config as any);
+    const log = jest.spyOn((service as any).logger, 'log').mockImplementation(() => undefined);
+
+    await service.onModuleInit();
+
+    expect(prisma.user.create).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('Cuenta de administradora creada (id adm-1)');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('3001234567');
+  });
+});
