@@ -73,4 +73,13 @@ describe('Webhook de WhatsApp (e2e)', () => {
     const sources = client.outbound.map((o) => `${o.source}:${o.text}`).sort();
     expect(sources).toEqual(['CELULAR:Ya va el carro', expect.stringMatching(/^SISTEMA:Uno-Móvil/)]);
   });
+
+  it('actualiza el estado de entrega de la confirmación sin retroceder', async () => {
+    const status = (st: string) => postChange({ field: 'messages', value: { statuses: [{ id: 'wamid.out.1', status: st, timestamp: '1764590300', recipient_id: phone }] } });
+    await status('delivered').expect(200);
+    await status('read').expect(200);
+    await status('delivered').expect(200); // llega tarde o repetido
+    const out = await prisma.outboundMessage.findUniqueOrThrow({ where: { waId: 'wamid.out.1' } });
+    expect(out.deliveryStatus).toBe('LEIDO');
+  });
 });

@@ -6,7 +6,7 @@ Sistema de despacho de la cooperativa Uno-Móvil (Popayán): las solicitudes de 
 | --- | --- |
 | `backend/` | API en NestJS + PostgreSQL (Prisma). Webhook de WhatsApp, clientes, solicitudes. |
 | `infra/` | Docker Compose + Caddy para el VPS. |
-| `docs/` | Guías. Empieza por [instalacion-vps.md](docs/instalacion-vps.md). |
+| `docs/` | Guías. Empieza por [instalacion-vps.md](docs/instalacion-vps.md). IDs de Meta: [whatsapp-meta.md](docs/whatsapp-meta.md). |
 | `movil_uno/` | App Flutter Android: login y bandeja de la administradora. |
 
 ## Desarrollo local del backend

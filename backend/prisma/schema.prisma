@@ -74,6 +74,13 @@ enum OutboundSource {
   CELULAR // enviado a mano desde la app WhatsApp Business (eco de coexistencia)
 }
 
+enum DeliveryStatus {
+  ENVIADO
+  ENTREGADO
+  LEIDO
+  FALLIDO
+}
+
 /// Mensaje enviado al cliente, por el sistema o desde el celular.
 model OutboundMessage {
   id        String          @id @default(uuid())
@@ -87,6 +94,11 @@ model OutboundMessage {
   text      String?
   raw       Json?
   sentAt    DateTime        @default(now())
+  /// Último estado de entrega informado por Meta (solo mensajes enviados por la API).
+  deliveryStatus   DeliveryStatus?
+  deliveryStatusAt DateTime?
+  /// Código de error de Meta cuando el estado es FALLIDO (ej. 131047: pasaron las 24 horas).
+  errorCode        Int?
 
   @@index([clientId, sentAt])
 }
