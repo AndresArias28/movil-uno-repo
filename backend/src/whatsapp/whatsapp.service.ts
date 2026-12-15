@@ -4,6 +4,7 @@ import { DeliveryStatus, Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MESSAGING_PROVIDER, MessagingProvider } from '../messaging/messaging-provider';
 import { ParsedEcho, ParsedMessage, ParsedStatus } from './webhook-parser';
+import { maskPhones } from '../common/redact';
 
 const OPEN_STATUSES: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
 
@@ -139,7 +140,8 @@ export class WhatsappService {
       },
     });
     if (s.status === 'FALLIDO') {
-      this.logger.warn(`Mensaje ${s.waId} no entregado: ${s.errorCode ?? '?'} ${s.errorTitle ?? ''}`.trim());
+      // El título de error viene de Meta y podría repetir el número del destinatario.
+      this.logger.warn(maskPhones(`Mensaje ${s.waId} no entregado: ${s.errorCode ?? '?'} ${s.errorTitle ?? ''}`.trim()));
     }
     return { updated: count > 0 };
   }
@@ -168,7 +170,7 @@ export class WhatsappService {
         data: { waId: sent.id || null, clientId, requestId, source: 'SISTEMA', type: 'text', text, deliveryStatus: 'ENVIADO' },
       });
     } catch (e) {
-      this.logger.error(`No se pudo enviar la confirmación al cliente ${clientId}: ${(e as Error).message}`);
+      this.logger.error(`No se pudo enviar la confirmación al cliente ${clientId}: ${maskPhones((e as Error).message)}`);
     }
   }
 }
