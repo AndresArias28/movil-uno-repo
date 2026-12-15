@@ -33,6 +33,12 @@ describe('WhatsappService', () => {
       expect(prisma.outboundMessage.updateMany.mock.calls[0][0].data).toMatchObject({ deliveryStatus: 'FALLIDO', errorCode: 131047 });
     });
 
+    it('no deja el celular del destinatario en el registro de un fallo', async () => {
+      const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => undefined);
+      await service.handleStatus({ waId: 'wamid.1', status: 'FALLIDO', errorCode: 131026, errorTitle: 'Número 573001234567 no tiene WhatsApp' });
+      expect(warn).toHaveBeenCalledWith('Mensaje wamid.1 no entregado: 131026 Número *** no tiene WhatsApp');
+    });
+
     it('un estado de un mensaje desconocido no falla', async () => {
       prisma.outboundMessage.updateMany.mockResolvedValue({ count: 0 });
       await expect(service.handleStatus({ waId: 'otro', status: 'ENTREGADO' })).resolves.toEqual({ updated: false });
