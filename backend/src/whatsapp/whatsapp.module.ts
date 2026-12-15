@@ -7,5 +7,6 @@ import { MESSAGING_PROVIDER } from '../messaging/messaging-provider';
 @Module({
   controllers: [WhatsappController],
   providers: [WhatsappService, { provide: MESSAGING_PROVIDER, useClass: WhatsappCloudProvider }],
+  exports: [WhatsappService],
 })
 export class WhatsappModule {}

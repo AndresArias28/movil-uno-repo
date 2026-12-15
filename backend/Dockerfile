@@ -2,7 +2,7 @@ FROM node:22-alpine AS build
 WORKDIR /app
 RUN apk add --no-cache openssl
 COPY package*.json ./
-RUN npm ci
+RUN npm install --no-audit --no-fund
 COPY prisma ./prisma
 RUN npx prisma generate
 COPY tsconfig*.json nest-cli.json ./

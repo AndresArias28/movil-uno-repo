@@ -30,6 +30,50 @@ enum RequestStatus {
   CANCELADA
 }
 
+enum Role {
+  ADMIN
+  CONDUCTOR
+}
+
+model User {
+  id           String @id @default(uuid())
+  phone        String @unique
+  name         String
+  passwordHash String
+  role         Role
+  active       Boolean @default(true)
+  movilNumber  String?
+  plate        String?
+  monthlyFee   Int?
+  interests    RequestInterest[]
+  assigned     ServiceRequest[]
+  payments     DriverPayment[]
+  createdAt    DateTime @default(now())
+}
+
+model RequestInterest {
+  id        String @id @default(uuid())
+  requestId String
+  request   ServiceRequest @relation(fields: [requestId], references: [id])
+  driverId  String
+  driver    User @relation(fields: [driverId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([requestId, driverId])
+}
+
+model DriverPayment {
+  id       String @id @default(uuid())
+  driverId String
+  driver   User @relation(fields: [driverId], references: [id])
+  period   String
+  amount   Int
+  paidAt   DateTime @default(now())
+  note     String?
+
+  @@unique([driverId, period])
+}
+
 /// Solicitud de servicio. Agrupa los mensajes que el cliente envía mientras está abierta.
 model ServiceRequest {
   id        String           @id @default(uuid())
@@ -41,6 +85,13 @@ model ServiceRequest {
   longitude Float?
   /// Alguien respondió desde la app WhatsApp Business del celular (coexistencia).
   answeredFromPhoneAt DateTime?
+  publishedAt      DateTime?
+  assignedDriverId String?
+  assignedDriver   User? @relation(fields: [assignedDriverId], references: [id])
+  assignedAt       DateTime?
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  interests        RequestInterest[]
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
   messages  InboundMessage[]
@@ -48,6 +99,7 @@ model ServiceRequest {
 
   @@index([status, createdAt])
   @@index([clientId, createdAt])
+  @@index([assignedDriverId, createdAt])
 }
 
 /// Cada mensaje recibido de WhatsApp, guardado tal cual antes de cualquier otra cosa.

@@ -16,6 +16,7 @@ describe('Webhook de WhatsApp (e2e)', () => {
 
   beforeAll(async () => {
     process.env.WHATSAPP_APP_SECRET = SECRET;
+    process.env.JWT_SECRET = 'solo-pruebas-no-usar-en-produccion';
     process.env.WHATSAPP_VERIFY_TOKEN = 'verif';
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MESSAGING_PROVIDER)
@@ -57,7 +58,7 @@ describe('Webhook de WhatsApp (e2e)', () => {
     expect(client.profileName).toBe('Ana');
     expect(client.messages).toHaveLength(2);
     expect(client.requests).toHaveLength(1);
-    expect(client.requests[0]).toMatchObject({ status: 'NUEVA', latitude: 2.44, address: 'Parque Caldas' });
+    expect(client.requests[0]).toMatchObject({ status: 'PUBLICADA', latitude: 2.44, address: 'Parque Caldas' });
     await new Promise((r) => setTimeout(r, 50));
     expect(sent).toEqual([phone]); // una sola confirmación por solicitud
   });
