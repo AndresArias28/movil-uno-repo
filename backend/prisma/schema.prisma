@@ -141,9 +141,9 @@ model User {
 model RequestInterest {
   id        String         @id @default(uuid())
   requestId String
-  request   ServiceRequest @relation(fields: [requestId], references: [id])
+  request   ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   driverId  String
-  driver    User           @relation(fields: [driverId], references: [id])
+  driver    User           @relation(fields: [driverId], references: [id], onDelete: Cascade)
   createdAt DateTime       @default(now())
 
   @@unique([requestId, driverId]) // nadie se reporta dos veces al mismo viaje

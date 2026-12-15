@@ -31,7 +31,7 @@ CREATE TABLE "DriverPayment" (
     CONSTRAINT "DriverPayment_pkey" PRIMARY KEY ("id")
 );
 CREATE UNIQUE INDEX "DriverPayment_driverId_period_key" ON "DriverPayment"("driverId", "period");
-ALTER TABLE "DriverPayment" ADD CONSTRAINT "DriverPayment_driverId_fkey" FOREIGN KEY ("driverId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "DriverPayment" ADD CONSTRAINT "DriverPayment_driverId_fkey" FOREIGN KEY ("driverId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- Las solicitudes abiertas de la fase 1 pasan a estar publicadas, para que los conductores las vean.
 UPDATE "ServiceRequest" SET "status" = 'PUBLICADA', "publishedAt" = "createdAt" WHERE "status" = 'NUEVA';
