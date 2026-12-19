@@ -1,0 +1,6 @@
+# Desarrollo local: publica la API en el puerto 3000 del PC, sin Caddy ni dominio.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db api
+services:
+  api:
+    ports:
+      - "3000:3000"
