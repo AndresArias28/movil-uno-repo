@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import { RequestStatus } from '@prisma/client';
 import { AuthGuard, Roles } from '../auth/auth.guard';
 import { AuthUser } from '../auth/auth.service';
@@ -34,6 +34,16 @@ export class RequestsController {
   @Roles('ADMIN')
   detail(@Param('id', ParseUUIDPipe) id: string) {
     return this.requests.detail(id);
+  }
+
+  /** Nota de voz o foto del cliente. Datos personales: solo administradoras y sin copia en cachés intermedias. */
+  @Get(':id/messages/:messageId/media')
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async media(@Param('id', ParseUUIDPipe) id: string, @Param('messageId', ParseUUIDPipe) messageId: string) {
+    const { data, mimeType } = await this.requests.media(id, messageId);
+    return new StreamableFile(data, { type: mimeType, length: data.length });
   }
 
   @Patch(':id')

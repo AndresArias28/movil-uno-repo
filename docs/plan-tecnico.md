@@ -19,6 +19,7 @@ decenas de viajes al día. Nada diseñado para escalar a miles.
 | Tiempo real | **WebSocket con socket.io** (`@nestjs/websockets`), con salas `admins`, `drivers` y `user:<id>` | Se había planteado SSE, pero la fase 1 ya se construyó con socket.io en las dos puntas y funciona: cambiarlo sería rehacer trabajo bueno para ganar nada. Las salas por usuario resuelven el aviso al conductor elegido. Se descartó FCM (proyecto de Firebase, `google-services.json`, certificados). |
 | Notificación con la app cerrada | **No entra** | El alcance dice "conductor con la app abierta y en servicio". Si después se necesita avisar con la app cerrada, eso es FCM y es trabajo aparte. |
 | Mapas | **Dirección en texto + botón "abrir en Google Maps"** (`url_launcher`) | Sin SDK de mapas, sin API key, sin cobro. La administradora decide la cercanía con su propio criterio, así que no hay que dibujar nada. |
+| Notas de voz y fotos | **Se piden a Meta cada vez que se abren**, pasando por la API; no se guardan en el servidor ni en el celular. El audio suena con `audioplayers` | Menos datos personales almacenados (Ley 1581) y nada de disco en el VPS. Límite: Meta borra los archivos recibidos a los 7 días y después no se pueden abrir. Se descartó mandarle a la app la URL de Meta: vence a los 5 minutos y exige el token de la cooperativa. |
 | Estado en Flutter | `StreamBuilder` + `ValueNotifier` + `http` | No hace falta bloc ni riverpod para cuatro pantallas. |
 | Móvil del conductor | **Campos en `User`** (`plate`, `carColor`) | Es lo que el cliente necesita para reconocer el carro en la calle. Sin número interno de móvil: la placa ya identifica el carro. `shortcut: un conductor, un carro; si la cooperativa empieza a rotar carros entre conductores, pasa a tabla Vehicle.` |
 
@@ -59,6 +60,7 @@ src/payments/  fase 3: registro de pagos
 | WS | `/` (socket.io, token en `auth.token`) | ambos | Eventos `request.created`, `request.updated`, `request.published`, `request.assigned`, `request.taken`, `request.cancelled` |
 | GET | `/requests` | admin | Bandeja, filtrable por estado |
 | GET | `/requests/:id` | admin | Detalle: cliente, mensajes, ubicación y **conductores interesados** |
+| GET | `/requests/:id/messages/:messageId/media` | admin | Nota de voz o foto del cliente. 410 si pasaron los 7 días, 502 si Meta falla |
 | POST | `/requests/:id/reply` | admin | Responderle al cliente por WhatsApp |
 | POST | `/requests/:id/assign` | admin | **Asignar a un conductor interesado** |
 | PATCH | `/requests/:id/status` | admin | Cambiar estado / cancelar |
@@ -111,7 +113,7 @@ El resto (listados, CRUD) no justifica prueba. `npm test` en `backend/` las corr
 ## App Flutter
 
 Un solo APK. Dependencias: `http`, `socket_io_client`, `shared_preferences`, `url_launcher`,
-`intl`.
+`intl`, `audioplayers`.
 
 ```
 lib/
@@ -119,9 +121,11 @@ lib/
   models/                    ServiceRequest, DriverInfo, Driver
   state/session.dart         sesión guardada en el teléfono
   state/inbox_controller.dart bandeja en vivo; al reconectar recarga todo
+  state/voice_player.dart    notas de voz: una a la vez, sigue sonando al desplazarse
   screens/login_screen.dart
   screens/inbox_screen.dart        bandeja de la administradora
   screens/request_detail_screen.dart  conversación, respuesta, interesados y Asignar
+  screens/photo_screen.dart        foto del cliente con zoom
   screens/drivers_screen.dart      conductores, mensualidad y mora (fase 3)
   screens/admins_screen.dart       cuentas de administrador
   screens/driver_screen.dart       viajes disponibles y el viaje del conductor

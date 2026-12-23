@@ -14,6 +14,14 @@ export interface MessagingProvider {
    * pasadas 24 horas desde su último mensaje.
    */
   sendTemplate(to: string, template: TemplateMessage, from?: string): Promise<{ id: string } | null>;
+
+  /** Descarga un archivo que mandó el cliente. Null si el proveedor no está configurado; lanza si falla. */
+  getMedia(mediaId: string): Promise<MediaFile | null>;
+}
+
+export interface MediaFile {
+  data: Buffer;
+  mimeType: string;
 }
 
 export interface TemplateMessage {

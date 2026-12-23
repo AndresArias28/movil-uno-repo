@@ -2,7 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DeliveryStatus, Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { MESSAGING_PROVIDER, MessagingProvider } from '../messaging/messaging-provider';
+import { MediaFile, MESSAGING_PROVIDER, MessagingProvider } from '../messaging/messaging-provider';
 import { ParsedEcho, ParsedMessage, ParsedStatus } from './webhook-parser';
 import { maskPhones } from '../common/redact';
 import { WhatsappLines } from './whatsapp-lines';
@@ -176,6 +176,11 @@ export class WhatsappService {
       ? await this.prisma.serviceRequest.findUnique({ where: { id: requestId }, select: { phoneNumberId: true } })
       : null;
     return this.send(client.phone, clientId, text, requestId, request?.phoneNumberId ?? undefined);
+  }
+
+  /** Descarga un archivo del cliente. No se guarda copia en el servidor: se pide a Meta cada vez. */
+  getMedia(mediaId: string): Promise<MediaFile | null> {
+    return this.messaging.getMedia(mediaId);
   }
 
   /** Envía y guarda en el historial. No lanza: WhatsApp caído no debe tumbar la operación. */

@@ -34,6 +34,8 @@ La fase 4 (módulo de clientes e historial) **no se implementa**.
 2. Bandeja de solicitudes entrantes que se actualiza en tiempo real, sin recargar.
 3. Detalle de la solicitud: cliente, historial de mensajes, dirección y ubicación.
 4. Responder al cliente desde la app y cambiar el estado de la solicitud.
+5. Oír las notas de voz y ver las fotos que manda el cliente, hasta 7 días después de recibidas
+   (el plazo lo pone WhatsApp).
 
 ## Fase 2 — App del conductor y asignación manual
 

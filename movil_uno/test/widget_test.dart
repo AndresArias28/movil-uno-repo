@@ -1,11 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:movil_uno/api/api_client.dart';
 import 'package:movil_uno/main.dart';
+import 'package:movil_uno/screens/request_detail_screen.dart';
 import 'package:movil_uno/state/inbox_controller.dart';
 import 'package:movil_uno/state/session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -144,6 +146,110 @@ void main() {
       expect(prefs.getString('token'), isNull);
     });
   }
+
+  group('notas de voz y fotos', () {
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    late List<String> calls; // lo que la app le pide al reproductor de Android
+    late Map<String, http.Response> files;
+    late List<String> downloads;
+
+    Future<void> open(WidgetTester tester) async {
+      calls = [];
+      downloads = [];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const codec = StandardMethodCodec();
+      messenger.setMockMethodCallHandler(const MethodChannel('xyz.luan/audioplayers.global'), (_) async => null);
+      messenger.setMockMethodCallHandler(const MethodChannel('xyz.luan/audioplayers'), (call) async {
+        final events = 'xyz.luan/audioplayers/events/${(call.arguments as Map)['playerId']}';
+        void emit(Map<String, Object> e) =>
+            messenger.handlePlatformMessage(events, codec.encodeSuccessEnvelope(e), (_) {});
+        if (call.method == 'create') messenger.setMockMethodCallHandler(MethodChannel(events), (_) async => null);
+        if (['setSourceBytes', 'resume', 'pause'].contains(call.method)) calls.add(call.method);
+        if (call.method == 'setSourceBytes') {
+          emit({'event': 'audio.onDuration', 'value': 65000});
+          emit({'event': 'audio.onPrepared', 'value': true});
+        }
+        return call.method == 'getCurrentPosition' ? 0 : null;
+      });
+      Map<String, Object?> message(String id, String type, {bool hasMedia = true}) =>
+          {'id': id, 'direction': 'IN', 'type': type, 'text': null, 'at': DateTime.now().toUtc().toIso8601String(), 'hasMedia': hasMedia};
+      final mock = MockClient((req) async {
+        if (req.url.path == '/requests/1') {
+          return http.Response(
+            jsonEncode({
+              ...request('1', 'Ana'),
+              'conversation': [message('voz', 'audio'), message('foto', 'image'), message('vieja', 'video', hasMedia: false)],
+            }),
+            200,
+          );
+        }
+        final id = req.url.pathSegments[3];
+        expect(req.url.path, '/requests/1/messages/$id/media');
+        downloads.add(id);
+        return files[id]!;
+      });
+      await tester.binding.setSurfaceSize(const Size(400, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(MaterialApp(
+        home: RequestDetailScreen(api: ApiClient('http://api', client: mock), requestId: '1', onChanged: (_) {}),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    http.Response error(int status, String message) =>
+        http.Response(jsonEncode({'message': message}), status, headers: {'content-type': 'application/json; charset=utf-8'});
+
+    // pumpAndSettle no sirve mientras suena: la barra de avance se actualiza en cada cuadro.
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    testWidgets('la nota de voz se oye, se pausa y sigue sin volver a descargarla', (tester) async {
+      files = {'voz': http.Response.bytes([1, 2, 3], 200)};
+      await open(tester);
+      expect(find.text('[video]'), findsOneWidget); // lo que no se puede abrir queda como antes
+
+      await tester.tap(find.byTooltip('Oír nota de voz'));
+      await settle(tester);
+      expect(calls, ['setSourceBytes', 'resume']);
+      expect(find.text('0:00 / 1:05'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Pausar'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Oír nota de voz'));
+      await settle(tester);
+      expect(calls, ['setSourceBytes', 'resume', 'pause', 'resume']);
+      expect(downloads, ['voz']);
+
+      await tester.pumpWidget(const SizedBox()); // salir de la pantalla suelta el reproductor
+      await settle(tester);
+    });
+
+    testWidgets('si el audio ya no está disponible lo dice y deja reintentar', (tester) async {
+      files = {'voz': error(410, 'El archivo ya no está disponible')};
+      await open(tester);
+      await tester.tap(find.byTooltip('Oír nota de voz'));
+      await settle(tester);
+      expect(find.text('El archivo ya no está disponible'), findsOneWidget);
+      expect(find.byTooltip('Oír nota de voz'), findsOneWidget);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('la foto se abre a pantalla completa y se puede reintentar si falla', (tester) async {
+      files = {'foto': http.Response('<html>502</html>', 502)};
+      await open(tester);
+      await tester.tap(find.text('Ver foto'));
+      await tester.pumpAndSettle();
+      expect(find.text('Error 502'), findsOneWidget);
+
+      files = {'foto': http.Response.bytes(png, 200)};
+      await tester.tap(find.text('Reintentar'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+    });
+  });
 
   testWidgets('al cambiar el PIN propio vuelve al inicio aunque haya pantallas abiertas encima', (tester) async {
     SharedPreferences.setMockInitialValues({'token': 't', 'userId': 'u', 'name': 'Santiago', 'role': 'ADMIN'});
