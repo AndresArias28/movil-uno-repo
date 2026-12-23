@@ -157,11 +157,7 @@ export class RequestsService {
       if (previous.assignedDriverId) this.realtime.toUser(previous.assignedDriverId, 'request.cancelled', { id });
     }
     const summary = await this.notifyChanged(id, false);
-    if (patch.address !== undefined) {
-      // La app del conductor recarga su lista al recibir el aviso: basta el id, sin datos del cliente.
-      if (summary.assignedDriver) this.realtime.toUser(summary.assignedDriver.id, 'request.updated', { id });
-      else if (summary.status === 'PUBLICADA') this.realtime.toDrivers('request.updated', { id });
-    }
+    if (patch.address !== undefined) this.notifyDrivers(summary);
     return summary;
   }
 
@@ -270,6 +266,19 @@ export class RequestsService {
     const summary = await this.notifyChanged(id, false);
     this.realtime.toUser(driverId, 'request.updated', summary);
     return summary;
+  }
+
+  /** Llegó un mensaje del cliente: puede traer la ubicación o cambiar el texto que ve el conductor. */
+  async notifyMessage(id: string, isNew: boolean): Promise<RequestSummary> {
+    const summary = await this.notifyChanged(id, isNew);
+    if (!isNew) this.notifyDrivers(summary); // la nueva ya salió como request.published
+    return summary;
+  }
+
+  /** La app del conductor recarga su lista al recibir el aviso: basta el id, sin datos del cliente. */
+  private notifyDrivers({ id, status, assignedDriver }: RequestSummary) {
+    if (assignedDriver) this.realtime.toUser(assignedDriver.id, 'request.updated', { id });
+    else if (status === 'PUBLICADA') this.realtime.toDrivers('request.updated', { id });
   }
 
   /** Avisa a la bandeja de la administradora que una solicitud se creó o cambió. */
