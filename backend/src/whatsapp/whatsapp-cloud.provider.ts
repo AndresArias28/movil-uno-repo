@@ -1,12 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MessagingProvider, TemplateMessage } from '../messaging/messaging-provider';
+import { MediaFile, MessagingProvider, TemplateMessage } from '../messaging/messaging-provider';
 import { maskPhones } from '../common/redact';
 import { WhatsappLines } from './whatsapp-lines';
 
 const GRAPH_URL = 'https://graph.facebook.com';
 const DEFAULT_VERSION = 'v26.0';
 const TIMEOUT_MS = 10_000;
+const MAX_MEDIA_BYTES = 16 * 1024 * 1024; // tope de Meta para audio; las fotos llegan hasta 5 MB
 
 /** Error de la Graph API sin datos personales: solo código y mensaje de Meta. */
 export class WhatsappApiError extends Error {
@@ -34,6 +35,20 @@ export class WhatsappCloudProvider implements MessagingProvider {
       ? [{ type: 'body', parameters: t.bodyParams.map((text) => ({ type: 'text', text })) }]
       : undefined;
     return this.send(from, { to, type: 'template', template: { name: t.name, language: { code: t.language }, components } });
+  }
+
+  /** Meta entrega primero una URL que vence a los 5 minutos; el archivo se baja de ahí con el mismo token. */
+  async getMedia(mediaId: string): Promise<MediaFile | null> {
+    const { token } = this.settings();
+    if (!token) return null;
+    const meta = await this.graph<{ url: string; mime_type: string; file_size?: number }>('GET', encodeURIComponent(mediaId));
+    if (Number(meta.file_size ?? 0) > MAX_MEDIA_BYTES) throw new Error('El archivo supera el tamaño permitido');
+    const res = await fetch(meta.url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new WhatsappApiError(res.status);
+    return { data: Buffer.from(await res.arrayBuffer()), mimeType: meta.mime_type };
   }
 
   /** Datos de cada línea y de la cuenta de WhatsApp Business, para comprobar que los IDs y el token sirven. */

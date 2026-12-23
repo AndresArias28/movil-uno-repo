@@ -1,11 +1,25 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, GoneException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
 import { WhatsappLines } from '../whatsapp/whatsapp-lines';
+import { maskPhones } from '../common/redact';
+import { MediaFile } from '../messaging/messaging-provider';
 
 const OPEN: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
+
+/** Tipos de mensaje cuyo archivo se puede abrir en la app. */
+const MEDIA_TYPES = ['audio', 'image'];
+/** Meta borra los archivos recibidos a los 7 días. */
+const MEDIA_TTL_MS = 7 * 24 * 60 * 60_000;
+
+/** Id del archivo en Meta, tomado del mensaje original. Null si el mensaje no trae uno que se pueda abrir. */
+function mediaId(m: { type: string; raw: Prisma.JsonValue }): string | null {
+  if (!MEDIA_TYPES.includes(m.type)) return null;
+  const id = (m.raw as Record<string, { id?: unknown } | undefined> | null)?.[m.type]?.id;
+  return typeof id === 'string' && id ? id : null;
+}
 
 const driverSelect = { id: true, name: true, phone: true, plate: true, carColor: true } satisfies Prisma.UserSelect;
 
@@ -47,6 +61,8 @@ export type RequestSummary = ReturnType<typeof toSummary>;
 
 @Injectable()
 export class RequestsService {
+  private readonly logger = new Logger(RequestsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
@@ -87,11 +103,34 @@ export class RequestsService {
     });
     if (!r) throw new NotFoundException();
     const conversation = [
-      ...r.messages.map((m) => ({ id: m.id, direction: 'IN' as const, type: m.type, text: m.text, line: this.lines.labelFor(m.phoneNumberId), latitude: m.latitude, longitude: m.longitude, at: m.receivedAt })),
+      ...r.messages.map((m) => ({ id: m.id, direction: 'IN' as const, type: m.type, text: m.text, line: this.lines.labelFor(m.phoneNumberId), latitude: m.latitude, longitude: m.longitude, hasMedia: mediaId(m) !== null, at: m.receivedAt })),
       ...r.outbound.map((m) => ({ id: m.id, direction: 'OUT' as const, source: m.source, type: m.type, text: m.text, line: this.lines.labelFor(m.phoneNumberId), at: m.sentAt })),
     ].sort((a, b) => a.at.getTime() - b.at.getTime());
     const { messages, outbound, ...rest } = r;
     return { ...toSummary({ ...rest, messages: messages.slice(-1).reverse() } as Summary, this.lines), conversation };
+  }
+
+  /** Nota de voz o foto que mandó el cliente. */
+  async media(id: string, messageId: string): Promise<MediaFile> {
+    const m = await this.prisma.inboundMessage.findFirst({
+      where: { id: messageId, requestId: id },
+      select: { type: true, raw: true, receivedAt: true },
+    });
+    const fileId = m && mediaId(m);
+    if (!fileId) throw new NotFoundException('Ese mensaje no tiene un archivo para abrir');
+    if (Date.now() - m.receivedAt.getTime() > MEDIA_TTL_MS) {
+      throw new GoneException('El archivo ya no está disponible: WhatsApp lo borra a los 7 días');
+    }
+    let file: MediaFile | null;
+    try {
+      file = await this.whatsapp.getMedia(fileId);
+    } catch (e) {
+      // Siempre 502, aunque Meta responda 401: para la app un 401 significa que se cerró la sesión.
+      this.logger.error(`No se pudo traer el archivo del mensaje ${messageId}: ${maskPhones((e as Error).message)}`);
+      throw new BadGatewayException('No se pudo traer el archivo de WhatsApp. Intenta de nuevo.');
+    }
+    if (!file) throw new ServiceUnavailableException('WhatsApp no está configurado en el servidor');
+    return file;
   }
 
   async update(id: string, data: { address?: string; status?: RequestStatus }) {

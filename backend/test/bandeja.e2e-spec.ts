@@ -5,6 +5,7 @@ import { io, Socket } from 'socket.io-client';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { MESSAGING_PROVIDER } from '../src/messaging/messaging-provider';
+import { WhatsappService } from '../src/whatsapp/whatsapp.service';
 
 // Requiere DATABASE_URL apuntando a una base de pruebas con las migraciones aplicadas.
 describe('Login y bandeja de la administradora (e2e)', () => {
@@ -22,7 +23,7 @@ describe('Login y bandeja de la administradora (e2e)', () => {
     });
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MESSAGING_PROVIDER)
-      .useValue({ sendText: async () => null })
+      .useValue({ sendText: async () => null, getMedia: async (id: string) => ({ data: Buffer.from(`ogg-${id}`), mimeType: 'audio/ogg; codecs=opus' }) })
       .compile();
     prisma = mod.get(PrismaService);
     await prisma.outboundMessage.deleteMany();
@@ -174,6 +175,35 @@ describe('Login y bandeja de la administradora (e2e)', () => {
       expect(codes.sort()).toEqual([200, 401]);
       expect(await prisma.user.count({ where: { role: 'ADMIN', active: true } })).toBe(1);
     });
+  });
+
+  it('solo una administradora puede abrir la nota de voz del cliente', async () => {
+    const login = async (phone: string, pin: string) =>
+      (await request(url).post('/auth/login').send({ phone, pin }).expect(200)).body.token as string;
+    // Las pruebas anteriores pueden haber cerrado la sesión inicial: se crean cuentas propias.
+    const pinHash = (await prisma.user.findFirstOrThrow({ where: { phone: '3001112222' } })).pinHash;
+    await prisma.user.create({ data: { role: 'ADMIN', name: 'Audio', phone: '3009990001', pinHash } });
+    await prisma.user.create({ data: { role: 'CONDUCTOR', name: 'Audio', phone: '3009990002', pinHash } });
+    const admin = { Authorization: `Bearer ${await login('3009990001', '4321')}` };
+    const driver = { Authorization: `Bearer ${await login('3009990002', '4321')}` };
+
+    const { requestId } = await app.get(WhatsappService).handle({
+      waId: 'wamid.voz', from: '573007778899', type: 'audio', raw: { type: 'audio', audio: { id: '987', voice: true } },
+    });
+    const detail = await request(url).get(`/requests/${requestId}`).set(admin).expect(200);
+    const [voice] = detail.body.conversation;
+    expect(voice).toMatchObject({ type: 'audio', hasMedia: true });
+    expect(voice).not.toHaveProperty('raw');
+
+    const path = `/requests/${requestId}/messages/${voice.id}/media`;
+    const res = await request(url).get(path).set(admin).buffer(true).expect(200);
+    expect(Buffer.from(res.body).toString()).toBe('ogg-987');
+    expect(res.headers['content-type']).toContain('audio/ogg');
+    expect(res.headers['cache-control']).toBe('private, no-store');
+
+    await request(url).get(path).expect(401);
+    await request(url).get(path).set(driver).expect(403);
+    await request(url).get(`/requests/${voice.id}/messages/${voice.id}/media`).set(admin).expect(404);
   });
 
   it('rechaza el WebSocket sin token', async () => {

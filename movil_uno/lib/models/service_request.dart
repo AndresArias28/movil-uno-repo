@@ -143,7 +143,8 @@ class ServiceRequest {
 
 /// Un mensaje de la conversación con el cliente.
 class ConversationItem {
-  ConversationItem({required this.incoming, required this.at, this.text, this.type, this.fromPhone = false, this.line, this.latitude, this.longitude});
+  ConversationItem({required this.id, required this.incoming, required this.at, this.text, this.type, this.fromPhone = false, this.line, this.latitude, this.longitude, this.hasMedia = false});
+  final String id;
   final bool incoming;
   final DateTime at;
   final String? text;
@@ -153,7 +154,11 @@ class ConversationItem {
   final double? latitude;
   final double? longitude;
 
+  /// Trae una nota de voz o una foto que se puede abrir.
+  final bool hasMedia;
+
   factory ConversationItem.fromJson(Map<String, dynamic> j) => ConversationItem(
+        id: j['id'] as String,
         incoming: j['direction'] == 'IN',
         at: DateTime.parse(j['at'] as String).toLocal(),
         text: j['text'] as String?,
@@ -162,5 +167,6 @@ class ConversationItem {
         line: j['line'] as String?,
         latitude: (j['latitude'] as num?)?.toDouble(),
         longitude: (j['longitude'] as num?)?.toDouble(),
+        hasMedia: j['hasMedia'] == true,
       );
 }

@@ -7,7 +7,7 @@ import { MessagingProvider } from '../messaging/messaging-provider';
 
 describe('WhatsappService', () => {
   const config = { get: (_k: string, d?: unknown) => d } as unknown as ConfigService;
-  const messaging: jest.Mocked<MessagingProvider> = { sendText: jest.fn(), sendTemplate: jest.fn() };
+  const messaging: jest.Mocked<MessagingProvider> = { sendText: jest.fn(), sendTemplate: jest.fn(), getMedia: jest.fn() };
   let prisma: any;
   let service: WhatsappService;
 

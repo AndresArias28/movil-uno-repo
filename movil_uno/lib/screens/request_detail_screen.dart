@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
 import '../models/service_request.dart';
+import '../state/voice_player.dart';
+import 'photo_screen.dart';
 import 'time_ago.dart';
 
 class RequestDetailScreen extends StatefulWidget {
@@ -23,12 +26,36 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   bool _busy = false;
   final _address = TextEditingController();
   final _replyText = TextEditingController();
+  late final _voice = VoicePlayer(_media);
+
+  /// Archivos ya descargados, solo en memoria: se olvidan al salir de la pantalla.
+  final _files = <String, Uint8List>{};
 
   @override
   void initState() {
     super.initState();
     _load();
   }
+
+  @override
+  void dispose() {
+    _voice.dispose();
+    super.dispose();
+  }
+
+  Future<Uint8List> _media(String messageId) async =>
+      _files[messageId] ??= await widget.api.media(widget.requestId, messageId);
+
+  Future<void> _playVoice(String messageId) async {
+    try {
+      await _voice.toggle(messageId);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  void _openPhoto(String messageId) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PhotoScreen(load: () => _media(messageId))));
 
   Future<void> _load() async {
     try {
@@ -204,7 +231,14 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 const Divider(height: 32),
                 Text('Conversación', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
-                for (final m in _conversation) _Bubble(item: m, requestLine: r.line, onOpenMap: _openMap),
+                for (final m in _conversation) _Bubble(
+                  item: m,
+                  requestLine: r.line,
+                  onOpenMap: _openMap,
+                  voice: _voice,
+                  onPlayVoice: () => _playVoice(m.id),
+                  onOpenPhoto: () => _openPhoto(m.id),
+                ),
                 const SizedBox(height: 12),
                 Row(children: [
                   Expanded(
@@ -224,10 +258,20 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.item, required this.requestLine, required this.onOpenMap});
+  const _Bubble({
+    required this.item,
+    required this.requestLine,
+    required this.onOpenMap,
+    required this.voice,
+    required this.onPlayVoice,
+    required this.onOpenPhoto,
+  });
   final ConversationItem item;
   final String? requestLine;
   final void Function(double, double) onOpenMap;
+  final VoicePlayer voice;
+  final VoidCallback onPlayVoice;
+  final VoidCallback onOpenPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -251,8 +295,11 @@ class _Bubble extends StatelessWidget {
                 onTap: () => onOpenMap(item.latitude!, item.longitude!),
                 child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.location_on, size: 18), Text(' Ubicación')]),
               ),
+            if (item.hasMedia && item.type == 'audio') _VoiceNote(id: item.id, voice: voice, onToggle: onPlayVoice),
+            if (item.hasMedia && item.type == 'image')
+              TextButton.icon(onPressed: onOpenPhoto, icon: const Icon(Icons.photo), label: const Text('Ver foto')),
             if (item.text != null && item.text!.isNotEmpty) Text(item.text!),
-            if (!hasLoc && (item.text == null || item.text!.isEmpty)) Text('[${item.type ?? 'mensaje'}]'),
+            if (!hasLoc && !item.hasMedia && (item.text == null || item.text!.isEmpty)) Text('[${item.type ?? 'mensaje'}]'),
             const SizedBox(height: 4),
             Text(
               '${DateFormat.Hm().format(item.at)}${item.incoming ? '' : item.fromPhone ? ' · desde el celular' : ' · automático'}'
@@ -265,4 +312,44 @@ class _Bubble extends StatelessWidget {
       ),
     );
   }
+}
+
+class _VoiceNote extends StatelessWidget {
+  const _VoiceNote({required this.id, required this.voice, required this.onToggle});
+  final String id;
+  final VoicePlayer voice;
+  final VoidCallback onToggle;
+
+  static String _clock(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: voice,
+        builder: (context, _) {
+          final current = voice.currentId == id;
+          final playing = current && voice.playing;
+          final total = voice.duration.inMilliseconds;
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            if (current && voice.loading)
+              const Padding(padding: EdgeInsets.all(12), child: SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2)))
+            else
+              IconButton(
+                onPressed: onToggle,
+                tooltip: playing ? 'Pausar' : 'Oír nota de voz',
+                icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+              ),
+            if (current && !voice.loading && total > 0) ...[
+              Expanded(
+                child: Slider(
+                  value: voice.position.inMilliseconds.clamp(0, total).toDouble(),
+                  max: total.toDouble(),
+                  onChanged: (v) => voice.seek(Duration(milliseconds: v.round())),
+                ),
+              ),
+              Text('${_clock(voice.position)} / ${_clock(voice.duration)}'),
+            ] else
+              const Text('Nota de voz'),
+          ]);
+        },
+      );
 }

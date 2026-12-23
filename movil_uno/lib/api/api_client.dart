@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -28,30 +29,43 @@ class ApiClient {
 
   static const _timeout = Duration(seconds: 15);
 
+  /// Más largo: el servidor trae el archivo de WhatsApp antes de responder.
+  static const _mediaTimeout = Duration(seconds: 40);
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
+    final bytes = await _fetch(method, path, body: body);
+    return bytes.isEmpty ? null : jsonDecode(utf8.decode(bytes));
+  }
+
+  Future<Uint8List> _fetch(String method, String path, {Object? body, Duration timeout = _timeout}) async {
     final uri = Uri.parse('$baseUrl$path');
     final sentToken = token;
     final req = http.Request(method, uri)..headers.addAll(_headers);
     if (body != null) req.body = jsonEncode(body);
     final http.Response res;
     try {
-      res = await http.Response.fromStream(await _http.send(req).timeout(_timeout));
+      res = await http.Response.fromStream(await _http.send(req).timeout(timeout)).timeout(timeout);
     } catch (_) {
       throw ApiException(0, 'Sin conexión con el servidor. Revisa la señal e intenta de nuevo.');
     }
-    final data = res.body.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
     if (res.statusCode >= 400) {
+      Object? data;
+      try {
+        data = jsonDecode(utf8.decode(res.bodyBytes));
+      } on FormatException {
+        // Vacío, o una página de error del proxy: queda el mensaje genérico.
+      }
       final msg = data is Map && data['message'] is String ? data['message'] as String : 'Error ${res.statusCode}';
       // Solo si el token rechazado sigue siendo el actual: una respuesta tardía no debe sacar a quien ya volvió a entrar.
       if (res.statusCode == 401 && sentToken != null && sentToken == token) onSessionClosed?.call(msg);
       throw ApiException(res.statusCode, msg);
     }
-    return data;
+    return res.bodyBytes;
   }
 
   Future<Map<String, dynamic>> login(String phone, String pin) async =>
@@ -67,6 +81,10 @@ class ApiClient {
     final conv = (data['conversation'] as List).map((e) => ConversationItem.fromJson(e as Map<String, dynamic>)).toList();
     return (ServiceRequest.fromJson(data), conv);
   }
+
+  /// Nota de voz o foto del cliente. No se guarda en el celular.
+  Future<Uint8List> media(String requestId, String messageId) =>
+      _fetch('GET', '/requests/$requestId/messages/$messageId/media', timeout: _mediaTimeout);
 
   Future<ServiceRequest> updateRequest(String id, {String? address, bool cancel = false}) async {
     final data = await _send('PATCH', '/requests/$id', {

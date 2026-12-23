@@ -82,6 +82,33 @@ describe('WhatsappCloudProvider', () => {
     expect(err.message).not.toContain(PHONE);
   });
 
+  describe('archivos del cliente', () => {
+    const meta = { url: 'https://lookaside.fbsbx.com/x', mime_type: 'audio/ogg; codecs=opus', file_size: 3 };
+
+    it('pide la URL temporal y baja el archivo con el token', async () => {
+      fetchMock.mockResolvedValueOnce(ok(meta)).mockResolvedValueOnce(new Response(Buffer.from('ogg')));
+      await expect(provider(env).getMedia('987')).resolves.toEqual({ data: Buffer.from('ogg'), mimeType: meta.mime_type });
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://graph.facebook.com/v26.0/987', meta.url]);
+      expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer tok');
+    });
+
+    it('sin token devuelve null y no llama a Meta', async () => {
+      await expect(provider({}).getMedia('987')).resolves.toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('no baja archivos más grandes que el tope', async () => {
+      fetchMock.mockResolvedValueOnce(ok({ ...meta, file_size: 17 * 1024 * 1024 }));
+      await expect(provider(env).getMedia('987')).rejects.toThrow('tamaño');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('lanza si la descarga falla', async () => {
+      fetchMock.mockResolvedValueOnce(ok(meta)).mockResolvedValueOnce(new Response(null, { status: 404 }));
+      await expect(provider(env).getMedia('987')).rejects.toBeInstanceOf(WhatsappApiError);
+    });
+  });
+
   it('estado: informa qué variables faltan y consulta número y plantillas', async () => {
     fetchMock
       .mockResolvedValueOnce(ok({ display_phone_number: '+57 300 000 0000', verified_name: 'Uno Movil', quality_rating: 'GREEN', id: '111' }))

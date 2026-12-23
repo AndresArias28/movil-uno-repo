@@ -78,3 +78,49 @@ describe('asignación', () => {
     await expect(service.assign('r', 'a')).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('notas de voz y fotos', () => {
+  const findFirst = jest.fn();
+  const getMedia = jest.fn();
+  const service = new RequestsService({ inboundMessage: { findFirst } } as any, {} as any, { getMedia } as any, {} as any);
+  const voice = { type: 'audio', raw: { audio: { id: '987' } }, receivedAt: new Date() };
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    findFirst.mockResolvedValue(voice);
+  });
+
+  it('entrega el archivo, buscando el mensaje dentro de su solicitud', async () => {
+    const file = { data: Buffer.from('ogg'), mimeType: 'audio/ogg' };
+    getMedia.mockResolvedValue(file);
+    await expect(service.media('r', 'm')).resolves.toBe(file);
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'm', requestId: 'r' } }));
+    expect(getMedia).toHaveBeenCalledWith('987');
+  });
+
+  it.each([
+    ['no existe', null],
+    ['es de texto', { ...voice, type: 'text', raw: { text: { body: 'hola' } } }],
+    ['no trae id de archivo', { ...voice, raw: {} }],
+  ])('da 404 si el mensaje %s', async (_, message) => {
+    findFirst.mockResolvedValue(message);
+    await expect(service.media('r', 'm')).rejects.toMatchObject({ status: 404 });
+    expect(getMedia).not.toHaveBeenCalled();
+  });
+
+  it('da 410 pasados los 7 días, sin llamar a Meta', async () => {
+    findFirst.mockResolvedValue({ ...voice, receivedAt: new Date(Date.now() - 8 * 24 * 60 * 60_000) });
+    await expect(service.media('r', 'm')).rejects.toMatchObject({ status: 410 });
+    expect(getMedia).not.toHaveBeenCalled();
+  });
+
+  it('un fallo de Meta da 502, nunca 401: la app cerraría la sesión', async () => {
+    getMedia.mockRejectedValue(Object.assign(new Error('token vencido'), { status: 401 }));
+    await expect(service.media('r', 'm')).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('da 503 si WhatsApp no está configurado', async () => {
+    getMedia.mockResolvedValue(null);
+    await expect(service.media('r', 'm')).rejects.toMatchObject({ status: 503 });
+  });
+});
