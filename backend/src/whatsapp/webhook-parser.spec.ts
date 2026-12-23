@@ -18,6 +18,15 @@ describe('parseWebhook', () => {
     expect(m).toMatchObject({ latitude: 2.44, longitude: -76.61, address: 'Parque Caldas' });
   });
 
+  it('dice a qué línea nuestra escribió cada cliente', () => {
+    const change = (id: string, line: string) => ({
+      field: 'messages',
+      value: { metadata: { phone_number_id: line }, messages: [{ id, from: '573001112233', type: 'text', text: { body: 'hola' } }] },
+    });
+    const parsed = parseWebhook({ object: 'whatsapp_business_account', entry: [{ changes: [change('wamid.1', '111')] }, { changes: [change('wamid.2', '222')] }] });
+    expect(parsed.map((m) => [m.waId, m.phoneNumberId])).toEqual([['wamid.1', '111'], ['wamid.2', '222']]);
+  });
+
   it('ignora estados de entrega y otros objetos', () => {
     expect(parseWebhook({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { statuses: [{}] } }] }] })).toEqual([]);
     expect(parseWebhook({ object: 'page' })).toEqual([]);
@@ -39,11 +48,11 @@ describe('parseEchoes', () => {
     const body = {
       object: 'whatsapp_business_account',
       entry: [{ changes: [
-        { field: 'smb_message_echoes', value: { message_echoes: [{ id: 'wamid.E', from: '573110000000', to: '573001112233', type: 'text', text: { body: 'Listo' } }] } },
+        { field: 'smb_message_echoes', value: { metadata: { phone_number_id: '222' }, message_echoes: [{ id: 'wamid.E', from: '573110000000', to: '573001112233', type: 'text', text: { body: 'Listo' } }] } },
         { field: 'messages', value: { messages: [{ id: 'wamid.X', from: '573001112233', type: 'text', text: { body: 'hola' } }] } },
       ] }],
     };
-    expect(parseEchoes(body)).toEqual([expect.objectContaining({ waId: 'wamid.E', to: '573001112233', text: 'Listo' })]);
+    expect(parseEchoes(body)).toEqual([expect.objectContaining({ waId: 'wamid.E', to: '573001112233', phoneNumberId: '222', text: 'Listo' })]);
   });
 });
 

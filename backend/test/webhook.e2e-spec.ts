@@ -11,6 +11,7 @@ describe('Webhook de WhatsApp (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   const sent: string[] = [];
+  const sentFrom: (string | undefined)[] = [];
   const SECRET = 'secreto-prueba';
   const phone = '573009998877';
 
@@ -18,10 +19,11 @@ describe('Webhook de WhatsApp (e2e)', () => {
     process.env.WHATSAPP_APP_SECRET = SECRET;
     process.env.JWT_SECRET = 'solo-pruebas-no-usar-en-produccion';
     process.env.WHATSAPP_VERIFY_TOKEN = 'verif';
+    process.env.WHATSAPP_LINES = '111:Principal,222:Domicilios';
     process.env.JWT_SECRET = 'jwt-prueba';
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(MESSAGING_PROVIDER)
-      .useValue({ sendText: async (to: string) => (sent.push(to), { id: `wamid.out.${sent.length}` }) })
+      .useValue({ sendText: async (to: string, _body: string, from?: string) => (sent.push(to), sentFrom.push(from), { id: `wamid.out.${sent.length}` }) })
       .compile();
     app = mod.createNestApplication({ rawBody: true });
     await app.init();
@@ -33,8 +35,8 @@ describe('Webhook de WhatsApp (e2e)', () => {
   });
   afterAll(() => app.close());
 
-  const post = (msg: any) =>
-    postChange({ field: 'messages', value: { contacts: [{ wa_id: phone, profile: { name: 'Ana' } }], messages: [msg] } });
+  const post = (msg: any, line = '222') =>
+    postChange({ field: 'messages', value: { metadata: { phone_number_id: line }, contacts: [{ wa_id: phone, profile: { name: 'Ana' } }], messages: [msg] } });
   const postChange = (change: any) => {
     const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [change] }] });
     const sig = 'sha256=' + createHmac('sha256', SECRET).update(body).digest('hex');
@@ -59,9 +61,15 @@ describe('Webhook de WhatsApp (e2e)', () => {
     expect(client.profileName).toBe('Ana');
     expect(client.messages).toHaveLength(2);
     expect(client.requests).toHaveLength(1);
-    expect(client.requests[0]).toMatchObject({ status: 'PUBLICADA', latitude: 2.44, address: 'Parque Caldas' });
+    expect(client.requests[0]).toMatchObject({ status: 'PUBLICADA', phoneNumberId: '222', latitude: 2.44, address: 'Parque Caldas' });
     await new Promise((r) => setTimeout(r, 50));
     expect(sent).toEqual([phone]); // una sola confirmación por solicitud
+    expect(sentFrom).toEqual(['222']); // por la línea a la que escribió
+  });
+
+  it('no guarda lo que llega a una línea sin configurar', async () => {
+    await post({ id: 'wamid.Z', from: phone, type: 'text', text: { body: 'Hola' } }, '999').expect(200);
+    expect(await prisma.inboundMessage.count({ where: { waId: 'wamid.Z' } })).toBe(0);
   });
 
   it('guarda la respuesta enviada desde el celular y marca la solicitud', async () => {

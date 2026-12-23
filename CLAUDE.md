@@ -64,6 +64,10 @@ Puntos que conviene conocer antes de tocar nada:
   `WhatsappCloudProvider` es la implementación de Meta y devuelve `null` si no está configurada,
   de modo que todo funciona en local sin credenciales. Enviar nunca lanza: WhatsApp caído no
   tumba la operación.
+- **Varias líneas de WhatsApp**: `WHATSAPP_LINES` (`id:nombre,id:nombre`, la primera es la principal) se lee en
+  `whatsapp-lines.ts`. `phoneNumberId` se guarda en la solicitud y en cada mensaje; se responde por la línea
+  de la solicitud. Un cliente que escribe a dos líneas dentro de la ventana sigue en una sola solicitud. Lo que
+  llega a una línea sin configurar se descarta con un error en el registro.
 - **Ley 1581 (datos personales)**: en los logs va el id interno, nunca el celular. Todo texto de
   error que pueda traer un número pasa por `maskPhones` (`src/common/redact.ts`).
 - **La mora no se guarda**: `src/payments/debt.ts` la calcula desde `User.createdAt` y los
@@ -78,8 +82,8 @@ Puntos que conviene conocer antes de tocar nada:
 
 `DATABASE_URL`, `PORT`, `JWT_SECRET`, `ADMIN_PHONE`, `ADMIN_PIN`, `ADMIN_NAME` (la cuenta de la
 administradora se crea sola al arrancar si no existe), `WHATSAPP_VERIFY_TOKEN`,
-`WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_WABA_ID`,
-`WHATSAPP_GRAPH_VERSION`, `REQUEST_WINDOW_MINUTES`, `AUTO_REPLY_TEXT`, `ENABLE_SIMULATOR`.
+`WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_LINES` (o `WHATSAPP_PHONE_NUMBER_ID` con un solo número), `WHATSAPP_WABA_ID`,
+`WHATSAPP_GRAPH_VERSION`, `REQUEST_WINDOW_MINUTES`, `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`, `AUTO_REPLY_TEXT`, `ENABLE_SIMULATOR`.
 
 ## Alcance
 

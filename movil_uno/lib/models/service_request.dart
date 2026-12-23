@@ -80,6 +80,7 @@ class ServiceRequest {
     this.lastMessageText,
     this.lastMessageType,
     this.answeredFromPhone = false,
+    this.line,
     this.interested = const [],
     this.assignedDriver,
   });
@@ -94,6 +95,9 @@ class ServiceRequest {
   final String? lastMessageText;
   final String? lastMessageType;
   final bool answeredFromPhone;
+
+  /// Línea de WhatsApp a la que escribió el cliente. Null si solo hay una o si no se conoce.
+  final String? line;
 
   /// Conductores que se reportaron para este viaje.
   final List<DriverInfo> interested;
@@ -126,6 +130,7 @@ class ServiceRequest {
       lastMessageText: last?['text'] as String?,
       lastMessageType: last?['type'] as String?,
       answeredFromPhone: j['answeredFromPhoneAt'] != null,
+      line: j['line'] as String?,
       interested: ((j['interested'] as List?) ?? const [])
           .map((e) => DriverInfo.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
@@ -138,12 +143,13 @@ class ServiceRequest {
 
 /// Un mensaje de la conversación con el cliente.
 class ConversationItem {
-  ConversationItem({required this.incoming, required this.at, this.text, this.type, this.fromPhone = false, this.latitude, this.longitude});
+  ConversationItem({required this.incoming, required this.at, this.text, this.type, this.fromPhone = false, this.line, this.latitude, this.longitude});
   final bool incoming;
   final DateTime at;
   final String? text;
   final String? type;
   final bool fromPhone;
+  final String? line;
   final double? latitude;
   final double? longitude;
 
@@ -153,6 +159,7 @@ class ConversationItem {
         text: j['text'] as String?,
         type: j['type'] as String?,
         fromPhone: j['source'] == 'CELULAR',
+        line: j['line'] as String?,
         latitude: (j['latitude'] as num?)?.toDouble(),
         longitude: (j['longitude'] as num?)?.toDouble(),
       );

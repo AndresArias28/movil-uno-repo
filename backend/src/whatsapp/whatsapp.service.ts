@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { MESSAGING_PROVIDER, MessagingProvider } from '../messaging/messaging-provider';
 import { ParsedEcho, ParsedMessage, ParsedStatus } from './webhook-parser';
 import { maskPhones } from '../common/redact';
+import { WhatsappLines } from './whatsapp-lines';
 
 const OPEN_STATUSES: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
 
@@ -31,6 +32,7 @@ export class WhatsappService {
     private readonly prisma: PrismaService,
     @Inject(MESSAGING_PROVIDER) private readonly messaging: MessagingProvider,
     private readonly config: ConfigService,
+    private readonly lines: WhatsappLines,
   ) {}
 
   private openRequest(tx: Tx, clientId: string) {
@@ -60,7 +62,13 @@ export class WhatsappService {
         const newRequest = !request;
         if (!request) {
           // Nace publicada: los conductores deben verla apenas el cliente la pide.
-          request = await tx.serviceRequest.create({ data: { clientId: client.id, status: 'PUBLICADA', publishedAt: new Date() } });
+          request = await tx.serviceRequest.create({
+            data: { clientId: client.id, phoneNumberId: msg.phoneNumberId, status: 'PUBLICADA', publishedAt: new Date() },
+          });
+        }
+        if (msg.phoneNumberId && msg.phoneNumberId !== request.phoneNumberId) {
+          // Escribió por otra línea: sigue siendo el mismo servicio, pero se le responde por la última que usó.
+          await tx.serviceRequest.update({ where: { id: request.id }, data: { phoneNumberId: msg.phoneNumberId } });
         }
         if (msg.latitude != null && msg.longitude != null) {
           await tx.serviceRequest.update({
@@ -72,6 +80,7 @@ export class WhatsappService {
         await tx.inboundMessage.create({
           data: {
             waId: msg.waId,
+            phoneNumberId: msg.phoneNumberId,
             clientId: client.id,
             requestId: request.id,
             type: msg.type,
@@ -106,6 +115,7 @@ export class WhatsappService {
         await tx.outboundMessage.create({
           data: {
             waId: echo.waId,
+            phoneNumberId: echo.phoneNumberId,
             clientId: client.id,
             requestId: request?.id,
             source: 'CELULAR',
@@ -146,28 +156,35 @@ export class WhatsappService {
     return { updated: count > 0 };
   }
 
-  acknowledge(to: string, clientId: string, requestId?: string): Promise<void> {
+  /** Acuse automático, por la misma línea a la que escribió el cliente. */
+  acknowledge(to: string, clientId: string, requestId?: string, from?: string): Promise<void> {
     const text = this.config.get<string>(
       'AUTO_REPLY_TEXT',
       'Uno-Móvil: recibimos tu solicitud. En un momento te confirmamos el carro asignado.',
     );
-    return this.send(to, clientId, text, requestId);
+    return this.send(to, clientId, text, requestId, from);
   }
 
-  /** Le escribe al cliente por su id (respuesta de la administradora, confirmación de asignación). */
+  /**
+   * Le escribe al cliente por su id (respuesta de la administradora, confirmación de asignación),
+   * desde la línea por la que llegó la solicitud.
+   */
   async sendToClient(clientId: string, requestId: string | undefined, text: string): Promise<void> {
     const client = await this.prisma.client.findUnique({ where: { id: clientId }, select: { phone: true } });
     if (!client) return;
-    return this.send(client.phone, clientId, text, requestId);
+    const request = requestId
+      ? await this.prisma.serviceRequest.findUnique({ where: { id: requestId }, select: { phoneNumberId: true } })
+      : null;
+    return this.send(client.phone, clientId, text, requestId, request?.phoneNumberId ?? undefined);
   }
 
   /** Envía y guarda en el historial. No lanza: WhatsApp caído no debe tumbar la operación. */
-  private async send(to: string, clientId: string, text: string, requestId?: string): Promise<void> {
+  private async send(to: string, clientId: string, text: string, requestId?: string, from = this.lines.main?.id): Promise<void> {
     try {
-      const sent = await this.messaging.sendText(to, text);
+      const sent = await this.messaging.sendText(to, text, from);
       if (!sent) return;
       await this.prisma.outboundMessage.create({
-        data: { waId: sent.id || null, clientId, requestId, source: 'SISTEMA', type: 'text', text, deliveryStatus: 'ENVIADO' },
+        data: { waId: sent.id || null, clientId, requestId, phoneNumberId: from, source: 'SISTEMA', type: 'text', text, deliveryStatus: 'ENVIADO' },
       });
     } catch (e) {
       this.logger.error(`No se pudo enviar la confirmación al cliente ${clientId}: ${maskPhones((e as Error).message)}`);

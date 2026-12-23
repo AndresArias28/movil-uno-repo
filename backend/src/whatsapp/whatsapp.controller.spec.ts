@@ -2,12 +2,13 @@ import { ForbiddenException, Logger, UnauthorizedException } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'crypto';
 import { WhatsappController } from './whatsapp.controller';
+import { WhatsappLines } from './whatsapp-lines';
 
 const SECRET = 'secreto';
 const PHONE = '573001112233';
 
 describe('WhatsappController', () => {
-  const env: Record<string, string> = { WHATSAPP_APP_SECRET: SECRET, WHATSAPP_VERIFY_TOKEN: 'verif' };
+  const env: Record<string, string> = { WHATSAPP_APP_SECRET: SECRET, WHATSAPP_VERIFY_TOKEN: 'verif', WHATSAPP_LINES: '111:Principal,222:Domicilios' };
   const config = { get: (k: string) => env[k] } as unknown as ConfigService;
   let service: any;
   let requests: any;
@@ -23,7 +24,7 @@ describe('WhatsappController', () => {
       acknowledge: jest.fn().mockResolvedValue(undefined),
     };
     requests = { notifyChanged: jest.fn().mockResolvedValue({}) };
-    controller = new WhatsappController(service, requests, config);
+    controller = new WhatsappController(service, requests, config, new WhatsappLines(config));
     logs = [];
     jest.spyOn(Logger.prototype, 'log').mockImplementation((m) => void logs.push(String(m)));
   });
@@ -36,6 +37,7 @@ describe('WhatsappController', () => {
   const message = {
     object: 'whatsapp_business_account',
     entry: [{ changes: [{ field: 'messages', value: {
+      metadata: { phone_number_id: '222' },
       contacts: [{ wa_id: PHONE, profile: { name: 'Ana' } }],
       messages: [{ id: 'wamid.A', from: PHONE, type: 'text', text: { body: 'Un carro' } }],
     } }] }],
@@ -62,6 +64,22 @@ describe('WhatsappController', () => {
     expect(service.handle).toHaveBeenCalledTimes(2);
     expect(requests.notifyChanged).toHaveBeenCalledTimes(1);
     expect(service.acknowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it('el acuse sale por la línea a la que escribió el cliente', async () => {
+    const { req, sig, body } = signed(message);
+    await controller.receive(req, sig, body);
+    expect(service.acknowledge).toHaveBeenCalledWith(PHONE, 'c1', 'r1', '222');
+  });
+
+  it('descarta y registra lo que llega a una línea sin configurar, respondiendo 200 a Meta', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const other = JSON.parse(JSON.stringify(message).replace('"222"', '"999"'));
+    const { req, sig, body } = signed(other);
+    await expect(controller.receive(req, sig, body)).resolves.toEqual({ ok: true });
+    expect(service.handle).not.toHaveBeenCalled();
+    expect(error.mock.calls[0][0]).toContain('999');
+    expect(error.mock.calls[0][0]).not.toContain(PHONE);
   });
 
   it('procesa los estados de entrega', async () => {

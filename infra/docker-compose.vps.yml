@@ -1,0 +1,21 @@
+# VPS compartido con otros servicios: el nginx del servidor ya usa 80/443, así que aquí no arranca Caddy.
+# La imagen se compila en el PC y se envía con docker save / docker load.
+# En el .env del servidor: COMPOSE_FILE=docker-compose.yml:docker-compose.vps.yml
+name: movil-uno
+
+services:
+  db:
+    logging: &registro
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  api:
+    image: movil-uno-api:latest
+    build: !reset null
+    pull_policy: never
+    ports:
+      - "127.0.0.1:3335:3000"
+    logging: *registro
+
+  caddy:
+    profiles: ["caddy"]
