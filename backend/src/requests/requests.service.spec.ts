@@ -124,3 +124,37 @@ describe('notas de voz y fotos', () => {
     await expect(service.media('r', 'm')).rejects.toMatchObject({ status: 503 });
   });
 });
+
+describe('aviso al conductor cuando cambia la dirección', () => {
+  const realtime = { toAdmins: jest.fn(), toDrivers: jest.fn(), toUser: jest.fn() };
+  const findUnique = jest.fn();
+  const tx = { serviceRequest: { update: jest.fn() }, requestInterest: { deleteMany: jest.fn() } };
+  const prisma = { $transaction: (fn: any) => fn(tx), serviceRequest: { findUnique } };
+  const service = new RequestsService(prisma as any, realtime as any, {} as any, { labelFor: () => null } as any);
+  const stored = (status: string, driver: object | null) =>
+    findUnique.mockResolvedValue({
+      id: 'r', status, assignedDriver: driver, client: { id: 'c', phone: '573001112233', _count: { requests: 1 } }, messages: [], interests: [],
+    });
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('publicada: a todos los conductores, sin datos del cliente', async () => {
+    stored('PUBLICADA', null);
+    await service.update('r', { address: 'Calle 5' });
+    expect(realtime.toDrivers.mock.calls).toEqual([['request.updated', { id: 'r' }]]);
+    expect(realtime.toUser).not.toHaveBeenCalled();
+  });
+
+  it('asignada: solo al conductor del viaje', async () => {
+    stored('ASIGNADA', { id: 'a' });
+    await service.update('r', { address: 'Calle 5' });
+    expect(realtime.toUser.mock.calls).toEqual([['a', 'request.updated', { id: 'r' }]]);
+    expect(realtime.toDrivers).not.toHaveBeenCalled();
+  });
+
+  it('cancelada: solo el aviso de cancelación', async () => {
+    stored('CANCELADA', null);
+    await service.update('r', { address: 'Calle 5', status: 'CANCELADA' });
+    expect(realtime.toDrivers.mock.calls).toEqual([['request.taken', { id: 'r' }]]);
+  });
+});

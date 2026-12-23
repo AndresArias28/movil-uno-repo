@@ -156,7 +156,13 @@ export class RequestsService {
       this.realtime.toDrivers('request.taken', { id });
       if (previous.assignedDriverId) this.realtime.toUser(previous.assignedDriverId, 'request.cancelled', { id });
     }
-    return this.notifyChanged(id, false);
+    const summary = await this.notifyChanged(id, false);
+    if (patch.address !== undefined) {
+      // La app del conductor recarga su lista al recibir el aviso: basta el id, sin datos del cliente.
+      if (summary.assignedDriver) this.realtime.toUser(summary.assignedDriver.id, 'request.updated', { id });
+      else if (summary.status === 'PUBLICADA') this.realtime.toDrivers('request.updated', { id });
+    }
+    return summary;
   }
 
   /** Respuesta que la administradora le escribe al cliente desde la app. */
