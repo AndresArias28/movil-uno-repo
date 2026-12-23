@@ -39,6 +39,8 @@ model ServiceRequest {
   address   String?
   latitude  Float?
   longitude Float?
+  /// Línea nuestra (Phone Number ID de Meta) a la que escribió el cliente por última vez: por ahí se le responde.
+  phoneNumberId String?
   /// Alguien respondió desde la app WhatsApp Business del celular (coexistencia).
   answeredFromPhoneAt DateTime?
   publishedAt      DateTime?
@@ -70,6 +72,7 @@ model InboundMessage {
   text       String?
   latitude   Float?
   longitude  Float?
+  phoneNumberId String?        // línea nuestra que lo recibió
   raw        Json
   receivedAt DateTime        @default(now())
   sentAt     DateTime?
@@ -97,6 +100,7 @@ model OutboundMessage {
   client    Client          @relation(fields: [clientId], references: [id])
   requestId String?
   request   ServiceRequest? @relation(fields: [requestId], references: [id])
+  phoneNumberId String?       // línea nuestra desde la que salió
   source    OutboundSource
   type      String
   text      String?

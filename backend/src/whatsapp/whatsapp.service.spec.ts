@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { WhatsappService } from './whatsapp.service';
+import { WhatsappLines } from './whatsapp-lines';
 import { PrismaService } from '../prisma/prisma.service';
 import { MessagingProvider } from '../messaging/messaging-provider';
 
@@ -12,7 +13,7 @@ describe('WhatsappService', () => {
 
   beforeEach(() => {
     prisma = { outboundMessage: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), create: jest.fn() }, $transaction: jest.fn() };
-    service = new WhatsappService(prisma as PrismaService, messaging, config);
+    service = new WhatsappService(prisma as PrismaService, messaging, config, new WhatsappLines({ get: (k: string) => (k === 'WHATSAPP_LINES' ? '111:Principal,222:Domicilios' : undefined) } as unknown as ConfigService));
   });
 
   describe('handleStatus', () => {
@@ -50,6 +51,40 @@ describe('WhatsappService', () => {
     await expect(
       service.handle({ waId: 'wamid.A', from: '573001112233', type: 'text', text: 'hola', raw: {} }),
     ).resolves.toEqual({ duplicate: true, newRequest: false });
+  });
+
+  describe('línea por la que se responde', () => {
+    beforeEach(() => {
+      messaging.sendText.mockReset().mockResolvedValue({ id: 'wamid.OUT' });
+      prisma.client = { findUnique: jest.fn().mockResolvedValue({ phone: '573001112233' }) };
+      prisma.serviceRequest = { findUnique: jest.fn().mockResolvedValue({ phoneNumberId: '222' }) };
+    });
+
+    it('la respuesta sale por la línea de la solicitud y queda guardada', async () => {
+      await service.sendToClient('cli-1', 'req-1', 'Ya va');
+      expect(messaging.sendText).toHaveBeenCalledWith('573001112233', 'Ya va', '222');
+      expect(prisma.outboundMessage.create.mock.calls[0][0].data).toMatchObject({ phoneNumberId: '222' });
+    });
+
+    it('una solicitud anterior al cambio, sin línea, se responde por la principal', async () => {
+      prisma.serviceRequest.findUnique.mockResolvedValue({ phoneNumberId: null });
+      await service.sendToClient('cli-1', 'req-1', 'Ya va');
+      expect(messaging.sendText).toHaveBeenCalledWith('573001112233', 'Ya va', '111');
+    });
+  });
+
+  it('si el cliente escribe por otra línea, la solicitud abierta pasa a esa línea sin duplicarse', async () => {
+    const tx = {
+      client: { upsert: jest.fn().mockResolvedValue({ id: 'c' }) },
+      serviceRequest: { findFirst: jest.fn().mockResolvedValue({ id: 'r', phoneNumberId: '111' }), create: jest.fn(), update: jest.fn() },
+      inboundMessage: { create: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((fn: any) => fn(tx));
+    const result = await service.handle({ waId: 'wamid.B', from: '573001112233', phoneNumberId: '222', type: 'text', text: 'hola', raw: {} });
+    expect(result).toMatchObject({ newRequest: false, requestId: 'r' });
+    expect(tx.serviceRequest.create).not.toHaveBeenCalled();
+    expect(tx.serviceRequest.update).toHaveBeenCalledWith({ where: { id: 'r' }, data: { phoneNumberId: '222' } });
+    expect(tx.inboundMessage.create.mock.calls[0][0].data).toMatchObject({ phoneNumberId: '222' });
   });
 
   it('la confirmación guarda el id de Meta y el estado inicial; un fallo no lanza ni registra el número', async () => {

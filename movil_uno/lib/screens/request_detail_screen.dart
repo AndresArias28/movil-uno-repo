@@ -141,7 +141,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.person),
                     title: Text(r.client.name ?? 'Sin nombre'),
-                    subtitle: Text('+${r.client.phone} · ${r.client.totalRequests} solicitud(es) en total'),
+                    subtitle: Text('+${r.client.phone} · ${r.client.totalRequests} solicitud(es) en total${r.line == null ? '' : '\nEscribió a la línea ${r.line}'}'),
                     trailing: IconButton(icon: const Icon(Icons.call), onPressed: () => _call(r.client.phone)),
                   ),
                 ),
@@ -204,7 +204,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 const Divider(height: 32),
                 Text('Conversación', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 8),
-                for (final m in _conversation) _Bubble(item: m, onOpenMap: _openMap),
+                for (final m in _conversation) _Bubble(item: m, requestLine: r.line, onOpenMap: _openMap),
                 const SizedBox(height: 12),
                 Row(children: [
                   Expanded(
@@ -224,8 +224,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.item, required this.onOpenMap});
+  const _Bubble({required this.item, required this.requestLine, required this.onOpenMap});
   final ConversationItem item;
+  final String? requestLine;
   final void Function(double, double) onOpenMap;
 
   @override
@@ -254,7 +255,9 @@ class _Bubble extends StatelessWidget {
             if (!hasLoc && (item.text == null || item.text!.isEmpty)) Text('[${item.type ?? 'mensaje'}]'),
             const SizedBox(height: 4),
             Text(
-              '${DateFormat.Hm().format(item.at)}${item.incoming ? '' : item.fromPhone ? ' · desde el celular' : ' · automático'}',
+              '${DateFormat.Hm().format(item.at)}${item.incoming ? '' : item.fromPhone ? ' · desde el celular' : ' · automático'}'
+              // Solo si el cliente ha usado más de una línea en esta conversación.
+              '${item.line == null || item.line == requestLine ? '' : ' · ${item.line}'}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

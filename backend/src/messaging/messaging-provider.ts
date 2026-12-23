@@ -3,14 +3,17 @@
  * así se puede cambiar de proveedor (Cloud API de Meta, un BSP, otro canal) sin tocar la lógica.
  */
 export interface MessagingProvider {
-  /** Devuelve el id del mensaje en el proveedor, o null si no se envió (proveedor sin configurar). */
-  sendText(to: string, body: string): Promise<{ id: string } | null>;
+  /**
+   * Devuelve el id del mensaje en el proveedor, o null si no se envió (proveedor sin configurar).
+   * `from` es el id de la línea que envía; sin él sale por la principal.
+   */
+  sendText(to: string, body: string, from?: string): Promise<{ id: string } | null>;
 
   /**
    * Envía una plantilla aprobada. Es la única forma de escribirle a un cliente
    * pasadas 24 horas desde su último mensaje.
    */
-  sendTemplate(to: string, template: TemplateMessage): Promise<{ id: string } | null>;
+  sendTemplate(to: string, template: TemplateMessage, from?: string): Promise<{ id: string } | null>;
 }
 
 export interface TemplateMessage {

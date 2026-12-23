@@ -21,7 +21,8 @@ describe('asignación', () => {
   };
   const realtime = { toAdmins: jest.fn(), toDrivers: jest.fn(), toUser: jest.fn() };
   const whatsapp = { sendToClient: jest.fn().mockResolvedValue(undefined) };
-  const service = new RequestsService(prisma as any, realtime as any, whatsapp as any);
+  const lines = { labelFor: (id?: string | null) => (id === '222' ? 'Domicilios' : null) };
+  const service = new RequestsService(prisma as any, realtime as any, whatsapp as any, lines as any);
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -31,6 +32,7 @@ describe('asignación', () => {
     prisma.serviceRequest.findUnique.mockResolvedValue({
       ...open,
       status: 'ASIGNADA',
+      phoneNumberId: '222',
       assignedDriverId: 'a',
       assignedAt: new Date(),
       assignedDriver: ana,
@@ -50,6 +52,10 @@ describe('asignación', () => {
     expect(realtime.toUser).toHaveBeenCalledWith('b', 'request.taken', { id: 'r' });
     expect(whatsapp.sendToClient).toHaveBeenCalledWith('c', 'r', expect.stringContaining('Ana'));
     expect(whatsapp.sendToClient).toHaveBeenCalledWith('c', 'r', expect.stringContaining('ABC123'));
+  });
+
+  it('el resumen dice por qué línea escribió el cliente', async () => {
+    await expect(service.summary('r')).resolves.toMatchObject({ line: 'Domicilios' });
   });
 
   it('da 409 si ya estaba asignada', async () => {

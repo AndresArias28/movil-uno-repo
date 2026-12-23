@@ -3,6 +3,7 @@ import { Prisma, RequestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
+import { WhatsappLines } from '../whatsapp/whatsapp-lines';
 
 const OPEN: RequestStatus[] = ['NUEVA', 'PUBLICADA', 'ASIGNADA', 'EN_CURSO'];
 
@@ -18,7 +19,7 @@ const summaryInclude = {
 type Summary = Prisma.ServiceRequestGetPayload<{ include: typeof summaryInclude }>;
 
 /** Forma que recibe la app para cada solicitud en la bandeja. */
-function toSummary(r: Summary) {
+function toSummary(r: Summary, lines: WhatsappLines) {
   return {
     id: r.id,
     status: r.status,
@@ -28,6 +29,7 @@ function toSummary(r: Summary) {
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     answeredFromPhoneAt: r.answeredFromPhoneAt,
+    line: lines.labelFor(r.phoneNumberId),
     client: {
       id: r.client.id,
       phone: r.client.phone,
@@ -49,6 +51,7 @@ export class RequestsService {
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
     private readonly whatsapp: WhatsappService,
+    private readonly lines: WhatsappLines,
   ) {}
 
   /** Bandeja: abiertas (por defecto) o todas las de hoy. */
@@ -63,13 +66,13 @@ export class RequestsService {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return rows.map(toSummary);
+    return rows.map((r) => toSummary(r, this.lines));
   }
 
   async summary(id: string): Promise<RequestSummary> {
     const r = await this.prisma.serviceRequest.findUnique({ where: { id }, include: summaryInclude });
     if (!r) throw new NotFoundException();
-    return toSummary(r);
+    return toSummary(r, this.lines);
   }
 
   /** Detalle con la conversación completa (mensajes del cliente y respuestas). */
@@ -84,11 +87,11 @@ export class RequestsService {
     });
     if (!r) throw new NotFoundException();
     const conversation = [
-      ...r.messages.map((m) => ({ id: m.id, direction: 'IN' as const, type: m.type, text: m.text, latitude: m.latitude, longitude: m.longitude, at: m.receivedAt })),
-      ...r.outbound.map((m) => ({ id: m.id, direction: 'OUT' as const, source: m.source, type: m.type, text: m.text, at: m.sentAt })),
+      ...r.messages.map((m) => ({ id: m.id, direction: 'IN' as const, type: m.type, text: m.text, line: this.lines.labelFor(m.phoneNumberId), latitude: m.latitude, longitude: m.longitude, at: m.receivedAt })),
+      ...r.outbound.map((m) => ({ id: m.id, direction: 'OUT' as const, source: m.source, type: m.type, text: m.text, line: this.lines.labelFor(m.phoneNumberId), at: m.sentAt })),
     ].sort((a, b) => a.at.getTime() - b.at.getTime());
     const { messages, outbound, ...rest } = r;
-    return { ...toSummary({ ...rest, messages: messages.slice(-1).reverse() } as Summary), conversation };
+    return { ...toSummary({ ...rest, messages: messages.slice(-1).reverse() } as Summary, this.lines), conversation };
   }
 
   async update(id: string, data: { address?: string; status?: RequestStatus }) {
@@ -134,7 +137,7 @@ export class RequestsService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
-    return rows.map(toSummary);
+    return rows.map((r) => toSummary(r, this.lines));
   }
 
   /** El viaje que el conductor tiene a su cargo. */
@@ -144,7 +147,7 @@ export class RequestsService {
       include: summaryInclude,
       orderBy: { assignedAt: 'desc' },
     });
-    return r ? toSummary(r) : null;
+    return r ? toSummary(r, this.lines) : null;
   }
 
   /** El conductor se reporta interesado en el viaje. */

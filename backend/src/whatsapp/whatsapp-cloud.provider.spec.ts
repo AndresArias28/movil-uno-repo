@@ -1,10 +1,12 @@
 import { ConfigService } from '@nestjs/config';
 import { WhatsappApiError, WhatsappCloudProvider } from './whatsapp-cloud.provider';
+import { WhatsappLines } from './whatsapp-lines';
 
 const PHONE = '573001112233';
 
 function provider(env: Record<string, string | undefined>) {
-  return new WhatsappCloudProvider({ get: (k: string) => env[k] } as unknown as ConfigService);
+  const config = { get: (k: string) => env[k] } as unknown as ConfigService;
+  return new WhatsappCloudProvider(config, new WhatsappLines(config));
 }
 
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as Response;
@@ -28,6 +30,15 @@ describe('WhatsappCloudProvider', () => {
     expect(init.method).toBe('POST');
     expect(init.headers.Authorization).toBe('Bearer tok');
     expect(sentBody()).toEqual({ messaging_product: 'whatsapp', recipient_type: 'individual', to: PHONE, type: 'text', text: { body: 'Hola' } });
+  });
+
+  it('envía por la línea indicada y, sin indicarla, por la principal', async () => {
+    fetchMock.mockResolvedValue(ok({ messages: [{ id: 'x' }] }));
+    const p = provider({ ...env, WHATSAPP_LINES: '111:Principal,333:Domicilios' });
+    await p.sendText(PHONE, 'Hola', '333');
+    await p.sendTemplate(PHONE, { name: 'hello_world', language: 'en_US' }, '333');
+    await p.sendText(PHONE, 'Hola');
+    expect(fetchMock.mock.calls.map(([url]) => url.split('/')[4])).toEqual(['333', '333', '111']);
   });
 
   it('envía una plantilla con sus parámetros', async () => {
@@ -80,6 +91,17 @@ describe('WhatsappCloudProvider', () => {
     expect(fetchMock.mock.calls[0][0]).toContain('/111?fields=');
     expect(fetchMock.mock.calls[1][0]).toContain('/222/message_templates');
     expect(s.templates).toEqual([{ name: 'hello_world', language: 'en_US', status: 'APPROVED' }]);
+  });
+
+  it('estado: el fallo de una línea no oculta las demás', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('/333?') ? { ok: false, status: 400, json: async () => ({ error: { code: 100, message: 'no existe' } }) }
+        : ok(url.includes('/111?') ? { verified_name: 'Uno Movil', id: '111' } : { data: [] }));
+    const s = await provider({ ...env, WHATSAPP_LINES: '111:Principal,333:Domicilios' }).status();
+    expect(s.lines).toEqual([
+      { label: 'Principal', id: '111', verified_name: 'Uno Movil' },
+      { label: 'Domicilios', id: '333', error: expect.stringContaining('no existe') },
+    ]);
   });
 
   it('estado sin credenciales no llama a Meta', async () => {

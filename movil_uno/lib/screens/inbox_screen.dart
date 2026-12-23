@@ -141,7 +141,7 @@ class _RequestTile extends StatelessWidget {
           Text(r.preview, maxLines: 2, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
           Text(
-            '${statusLabel(r.status)} · ${timeAgo(r.createdAt)}${r.answeredFromPhone ? ' · respondida desde el celular' : ''}',
+            '${statusLabel(r.status)} · ${timeAgo(r.createdAt)}${r.line == null ? '' : ' · ${r.line}'}${r.answeredFromPhone ? ' · respondida desde el celular' : ''}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],

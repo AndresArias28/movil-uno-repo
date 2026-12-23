@@ -4,6 +4,8 @@ import { createHmac, timingSafeEqual } from 'crypto';
 export interface ParsedMessage {
   waId: string;
   from: string;
+  /** Línea nuestra que recibió el mensaje (metadata.phone_number_id). */
+  phoneNumberId?: string;
   profileName?: string;
   type: string;
   text?: string;
@@ -40,6 +42,7 @@ export function parseWebhook(body: any): ParsedMessage[] {
         const parsed: ParsedMessage = {
           waId: m.id,
           from: m.from,
+          phoneNumberId: value.metadata?.phone_number_id,
           profileName: names.get(m.from),
           type: m.type ?? 'unknown',
           sentAt: m.timestamp ? new Date(Number(m.timestamp) * 1000) : undefined,
@@ -76,6 +79,8 @@ export function parseWebhook(body: any): ParsedMessage[] {
 export interface ParsedEcho {
   waId: string;
   to: string;
+  /** Línea nuestra desde la que se respondió (metadata.phone_number_id). */
+  phoneNumberId?: string;
   type: string;
   text?: string;
   sentAt?: Date;
@@ -94,6 +99,7 @@ export function parseEchoes(body: any): ParsedEcho[] {
         out.push({
           waId: m.id,
           to: m.to,
+          phoneNumberId: change.value?.metadata?.phone_number_id,
           type: m.type ?? 'unknown',
           text: m.type === 'text' ? m.text?.body : m[m.type]?.caption,
           sentAt: m.timestamp ? new Date(Number(m.timestamp) * 1000) : undefined,

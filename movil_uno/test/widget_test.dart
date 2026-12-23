@@ -21,7 +21,7 @@ class FakeConnection implements RealtimeConnection {
   void emit(String event, dynamic data) => handlers[event]?.call(data);
 }
 
-Map<String, dynamic> request(String id, String name, {String status = 'NUEVA', String? text}) => {
+Map<String, dynamic> request(String id, String name, {String status = 'NUEVA', String? text, String? line}) => {
       'id': id,
       'status': status,
       'address': null,
@@ -29,6 +29,7 @@ Map<String, dynamic> request(String id, String name, {String status = 'NUEVA', S
       'longitude': null,
       'createdAt': DateTime.now().toUtc().toIso8601String(),
       'answeredFromPhoneAt': null,
+      'line': line,
       'client': {'id': 'c-$id', 'phone': '57300000000$id', 'name': name, 'totalRequests': 1},
       'lastMessage': {'type': 'text', 'text': text ?? 'Necesito un carro'},
     };
@@ -67,10 +68,11 @@ void main() {
     expect(find.text('Al barrio Bolívar'), findsOneWidget);
     expect(prefs.getString('token'), 't');
 
-    conn.emit('request.created', request('2', 'Luis'));
+    conn.emit('request.created', request('2', 'Luis', line: 'Domicilios'));
     await tester.pump();
     expect(find.text('Solicitudes (2)'), findsOneWidget);
     expect(find.text('Luis'), findsOneWidget);
+    expect(find.textContaining('Domicilios'), findsOneWidget); // solo Luis: Ana no trae línea
 
     conn.emit('request.updated', request('1', 'Ana', status: 'CANCELADA'));
     await tester.pump();
