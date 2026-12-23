@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/admin.dart';
 import '../models/driver.dart';
 import '../models/service_request.dart';
 
@@ -106,6 +107,16 @@ class ApiClient {
 
   Future<void> registerPayment(String driverId, String period, int amount) =>
       _send('POST', '/drivers/$driverId/payments', {'period': period, 'amount': amount});
+
+  // --- Administradores ---
+
+  Future<List<Admin>> admins() async {
+    final data = await _send('GET', '/admins') as List;
+    return data.map((e) => Admin.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Admin> saveAdmin({String? id, required Map<String, dynamic> data}) async =>
+      Admin.fromJson(await _send(id == null ? 'POST' : 'PATCH', id == null ? '/admins' : '/admins/$id', data) as Map<String, dynamic>);
 
   Future<void> simulateMessage({String? phone, String? name, String? text, double? latitude, double? longitude}) =>
       _send('POST', '/dev/simulate-message', {

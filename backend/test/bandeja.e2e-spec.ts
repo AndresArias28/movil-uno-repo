@@ -79,6 +79,40 @@ describe('Login y bandeja de la administradora (e2e)', () => {
     socket.close();
   });
 
+  it('un administrador crea otro, que entra con su PIN y tiene los mismos permisos', async () => {
+    const as = (t: string) => ({ Authorization: `Bearer ${t}` });
+    const login = (phone: string, pin: string) => request(url).post('/auth/login').send({ phone, pin });
+    const data = { phone: '3003334444', name: ' Marta ', pin: '2468' };
+
+    await request(url).post('/admins').send(data).expect(401);
+    await request(url).post('/admins').set(as(token)).send({ ...data, pin: '12' }).expect(400);
+    const created = await request(url).post('/admins').set(as(token)).send(data).expect(201);
+    expect(created.body).toEqual({ id: expect.any(String), name: 'Marta', phone: '3003334444' });
+    const again = await request(url).post('/admins').set(as(token)).send(data).expect(409);
+    expect(again.body.message).toBe('Ese celular ya está registrado');
+
+    const marta = (await login('3003334444', '2468').expect(200)).body;
+    expect(marta.user.role).toBe('ADMIN');
+    const list = await request(url).get('/admins').set(as(marta.token)).expect(200);
+    expect(list.body).toHaveLength(2);
+    expect(JSON.stringify(list.body)).not.toContain('pinHash');
+
+    await request(url).patch(`/admins/${created.body.id}`).set(as(token)).send({ pin: '1357' }).expect(200);
+    await login('3003334444', '2468').expect(401);
+    await login('3003334444', '1357').expect(200);
+  });
+
+  it('un conductor no puede ver, crear ni modificar administradores, ni se edita por esa ruta', async () => {
+    const admin = { Authorization: `Bearer ${token}` };
+    const driver = await request(url).post('/drivers').set(admin).send({ phone: '3005556666', name: 'Pedro', pin: '1111' }).expect(201);
+    const res = await request(url).post('/auth/login').send({ phone: '3005556666', pin: '1111' }).expect(200);
+    const auth = { Authorization: `Bearer ${res.body.token}` };
+    await request(url).get('/admins').set(auth).expect(403);
+    await request(url).post('/admins').set(auth).send({ phone: '3007778888', name: 'X', pin: '1234' }).expect(403);
+    await request(url).patch(`/admins/${driver.body.id}`).set(auth).send({ pin: '1234' }).expect(403);
+    await request(url).patch(`/admins/${driver.body.id}`).set(admin).send({ pin: '1234' }).expect(404);
+  });
+
   it('rechaza el WebSocket sin token', async () => {
     const socket = io(url, { transports: ['websocket'], reconnection: false });
     await new Promise<void>((resolve) => socket.on('disconnect', () => resolve()));

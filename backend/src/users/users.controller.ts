@@ -19,10 +19,19 @@ type DriverInput = {
 /** Nunca sale el hash del PIN hacia la app. */
 const publicUser = ({ pinHash, ...user }: User) => user;
 
-const validPhone = (phone: string) => /^\d{10}$/.test(phone);
-const validPin = (pin: string) => /^\d{4,8}$/.test(pin);
+export const validPhone = (phone: string) => /^\d{10}$/.test(phone);
+export const validPin = (pin: string) => /^\d{4,8}$/.test(pin);
 const validFee = (fee: number | null | undefined) => fee == null || (Number.isInteger(fee) && fee >= 0);
 const validDueDay = (day: number | null | undefined) => day == null || (Number.isInteger(day) && day >= 1 && day <= 28);
+
+/** Traduce el choque de un campo único a un mensaje para el usuario. */
+export function taken(e: unknown) {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+    const field = (e.meta?.target as string[] | undefined)?.[0];
+    return new ConflictException(field === 'plate' ? 'Esa placa ya está registrada' : 'Ese celular ya está registrado');
+  }
+  return e;
+}
 
 @Controller('drivers')
 @UseGuards(AuthGuard)
@@ -68,7 +77,7 @@ export class UsersController {
       });
       return publicUser(driver);
     } catch (e) {
-      throw this.taken(e);
+      throw taken(e);
     }
   }
 
@@ -96,15 +105,7 @@ export class UsersController {
       });
       return publicUser(updated);
     } catch (e) {
-      throw this.taken(e);
+      throw taken(e);
     }
-  }
-
-  private taken(e: unknown) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-      const field = (e.meta?.target as string[] | undefined)?.[0];
-      return new ConflictException(field === 'plate' ? 'Esa placa ya está registrada' : 'Ese celular ya está registrado');
-    }
-    return e;
   }
 }
