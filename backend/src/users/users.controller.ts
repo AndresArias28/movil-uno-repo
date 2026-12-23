@@ -3,6 +3,7 @@ import { Prisma, User } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthGuard, Roles } from '../auth/auth.guard';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { debt } from '../payments/debt';
 
 type DriverInput = {
@@ -17,12 +18,15 @@ type DriverInput = {
 };
 
 /** Nunca sale el hash del PIN hacia la app. */
-const publicUser = ({ pinHash, ...user }: User) => user;
+const publicUser = ({ pinHash, sessionVersion, ...user }: User) => user;
 
 export const validPhone = (phone: string) => /^\d{10}$/.test(phone);
 export const validPin = (pin: string) => /^\d{4,8}$/.test(pin);
 const validFee = (fee: number | null | undefined) => fee == null || (Number.isInteger(fee) && fee >= 0);
 const validDueDay = (day: number | null | undefined) => day == null || (Number.isInteger(day) && day >= 1 && day <= 28);
+
+/** Desactivar la cuenta o cambiar el PIN deja sin efecto los tokens ya entregados. */
+export const closesSessions = (body: { active?: boolean; pin?: string }) => body.active === false || !!body.pin;
 
 /** Traduce el choque de un campo único a un mensaje para el usuario. */
 export function taken(e: unknown) {
@@ -37,7 +41,10 @@ export function taken(e: unknown) {
 @UseGuards(AuthGuard)
 @Roles('ADMIN')
 export class UsersController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
 
   /** Conductores con su estado de mora, que se calcula al vuelo. */
   @Get()
@@ -101,8 +108,10 @@ export class UsersController {
           monthlyFee: body.monthlyFee,
           dueDay: body.dueDay,
           ...(body.pin ? { pinHash: await bcrypt.hash(body.pin, 10) } : {}),
+          ...(closesSessions(body) ? { sessionVersion: { increment: 1 } } : {}),
         },
       });
+      if (closesSessions(body)) this.realtime.closeSessions(id);
       return publicUser(updated);
     } catch (e) {
       throw taken(e);

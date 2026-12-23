@@ -1,17 +1,17 @@
-import { BadRequestException, Body, Controller, Get, Logger, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Logger, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthGuard, Roles } from '../auth/auth.guard';
-import { AuthUser } from '../auth/auth.service';
-import { taken, validPhone, validPin } from './users.controller';
+import { AuthUser, SESSION_CLOSED } from '../auth/auth.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { closesSessions, taken, validPhone, validPin } from './users.controller';
 
 /** Lo único que sale hacia la app: nunca el hash del PIN. */
-const adminFields = { id: true, name: true, phone: true } as const;
+const adminFields = { id: true, name: true, phone: true, active: true } as const;
 
 /**
  * Cuentas de administrador. Cualquier administrador puede crear otra.
- * shortcut: el celular no se edita, porque al reiniciar se volvería a crear la cuenta de ADMIN_PHONE;
- * tampoco se desactivan, porque el JWT ya entregado seguiría sirviendo hasta 30 días.
+ * shortcut: el celular no se edita, porque al reiniciar se volvería a crear la cuenta de ADMIN_PHONE.
  */
 @Controller('admins')
 @UseGuards(AuthGuard)
@@ -19,7 +19,10 @@ const adminFields = { id: true, name: true, phone: true } as const;
 export class AdminsController {
   private readonly logger = new Logger(AdminsController.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
 
   @Get()
   list() {
@@ -43,19 +46,38 @@ export class AdminsController {
     }
   }
 
-  /** Cambia el nombre o pone un PIN nuevo (no hay recuperación de PIN). */
+  /** Cambia el nombre, pone un PIN nuevo (no hay recuperación de PIN), desactiva o reactiva. */
   @Patch(':id')
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() body: { name?: string; pin?: string }, @Req() req: { user: AuthUser }) {
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { name?: string; pin?: string; active?: boolean },
+    @Req() req: { user: AuthUser },
+  ) {
+    const me = req.user.sub;
     const admin = await this.prisma.user.findUnique({ where: { id } });
     if (!admin || admin.role !== 'ADMIN') throw new NotFoundException('Ese administrador no existe');
     if (body?.name !== undefined && !body.name.trim()) throw new BadRequestException('Falta el nombre');
     if (body?.pin !== undefined && !validPin(body.pin)) throw new BadRequestException('El PIN debe tener entre 4 y 8 dígitos');
-    const updated = await this.prisma.user.update({
-      where: { id },
-      data: { name: body?.name?.trim(), ...(body?.pin ? { pinHash: await bcrypt.hash(body.pin, 10) } : {}) },
-      select: adminFields,
+    if (body?.active !== undefined && typeof body.active !== 'boolean') throw new BadRequestException('Estado inválido');
+    if (body?.active === false && id === me) throw new ConflictException('No puedes desactivar tu propia cuenta');
+    const pinHash = body?.pin ? await bcrypt.hash(body.pin, 10) : undefined;
+    const closes = closesSessions(body ?? {});
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (body?.active === false) {
+        // Dos administradores que se desactivan entre sí a la vez dejarían la oficina sin acceso: pasan de a uno.
+        await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN' ORDER BY id FOR UPDATE`;
+        const author = await tx.user.findUnique({ where: { id: me }, select: { active: true } });
+        if (!author?.active) throw new UnauthorizedException(SESSION_CLOSED);
+      }
+      return tx.user.update({
+        where: { id },
+        data: { name: body?.name?.trim(), active: body?.active, pinHash, ...(closes ? { sessionVersion: { increment: 1 } } : {}) },
+        select: adminFields,
+      });
     });
-    this.logger.log(`Administrador ${id} modificado por ${req.user.sub}${body?.pin ? ' (PIN nuevo)' : ''}`);
+    if (closes) this.realtime.closeSessions(id);
+    const changes = [body?.pin && 'PIN nuevo', body?.active !== undefined && (body.active ? 'activo' : 'inactivo')].filter(Boolean);
+    this.logger.log(`Administrador ${id} modificado por ${me}${changes.length ? ` (${changes.join(', ')})` : ''}`);
     return updated;
   }
 }

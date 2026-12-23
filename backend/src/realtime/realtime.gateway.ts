@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Logger, UnauthorizedException } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { AuthService } from '../auth/auth.service';
@@ -25,10 +25,22 @@ export class RealtimeGateway implements OnGatewayConnection {
       socket.data.user = user;
       await socket.join(`user:${user.sub}`);
       await socket.join(user.role === 'ADMIN' ? ADMINS_ROOM : DRIVERS_ROOM);
-    } catch {
+    } catch (e) {
+      if (!(e instanceof UnauthorizedException)) {
+        // Falla nuestra (p. ej. la base de datos): se corta solo el transporte y así la app reintenta.
+        this.logger.error('No se pudo validar una conexión en tiempo real');
+        socket.conn.close();
+        return;
+      }
       socket.emit('error', 'No autorizado');
       socket.disconnect(true);
     }
+  }
+
+  /** Avisa a los teléfonos de ese usuario que su sesión terminó y corta sus conexiones. */
+  closeSessions(userId: string) {
+    this.toUser(userId, 'session.closed', {});
+    this.server?.in(`user:${userId}`).disconnectSockets(true);
   }
 
   toAdmins(event: string, data: unknown) {

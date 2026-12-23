@@ -23,6 +23,9 @@ class ApiClient {
   final http.Client _http;
   String? token;
 
+  /// El servidor ya no acepta este token: cuenta desactivada, PIN cambiado o sesión vencida.
+  void Function(String message)? onSessionClosed;
+
   static const _timeout = Duration(seconds: 15);
 
   Map<String, String> get _headers => {
@@ -32,6 +35,7 @@ class ApiClient {
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
     final uri = Uri.parse('$baseUrl$path');
+    final sentToken = token;
     final req = http.Request(method, uri)..headers.addAll(_headers);
     if (body != null) req.body = jsonEncode(body);
     final http.Response res;
@@ -43,6 +47,8 @@ class ApiClient {
     final data = res.body.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
     if (res.statusCode >= 400) {
       final msg = data is Map && data['message'] is String ? data['message'] as String : 'Error ${res.statusCode}';
+      // Solo si el token rechazado sigue siendo el actual: una respuesta tardía no debe sacar a quien ya volvió a entrar.
+      if (res.statusCode == 401 && sentToken != null && sentToken == token) onSessionClosed?.call(msg);
       throw ApiException(res.statusCode, msg);
     }
     return data;

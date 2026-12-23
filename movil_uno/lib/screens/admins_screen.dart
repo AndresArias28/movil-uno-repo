@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../models/admin.dart';
 
-/// Cuentas de administrador: ver, crear y cambiar el nombre o el PIN.
+/// Cuentas de administrador: ver, crear, cambiar el nombre o el PIN y desactivar.
 class AdminsScreen extends StatefulWidget {
   const AdminsScreen({super.key, required this.api, this.currentUserId});
   final ApiClient api;
@@ -39,7 +39,7 @@ class _AdminsScreenState extends State<AdminsScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _AdminForm(api: widget.api, admin: admin),
+      builder: (_) => _AdminForm(api: widget.api, admin: admin, isMe: admin != null && admin.id == widget.currentUserId),
     );
     if (saved == true && mounted) await _load();
   }
@@ -62,8 +62,8 @@ class _AdminsScreenState extends State<AdminsScreen> {
                   if (_error != null) ListTile(title: Text(_error!)),
                   for (final a in _admins)
                     ListTile(
-                      leading: const Icon(Icons.admin_panel_settings),
-                      title: Text('${a.name}${a.id == widget.currentUserId ? ' (tú)' : ''}'),
+                      leading: Icon(Icons.admin_panel_settings, color: a.active ? null : Theme.of(context).disabledColor),
+                      title: Text('${a.name}${a.id == widget.currentUserId ? ' (tú)' : ''}${a.active ? '' : ' (inactivo)'}'),
                       subtitle: Text(a.phone),
                       trailing: IconButton(tooltip: 'Editar', icon: const Icon(Icons.edit), onPressed: () => _edit(a)),
                     ),
@@ -75,9 +75,10 @@ class _AdminsScreenState extends State<AdminsScreen> {
 }
 
 class _AdminForm extends StatefulWidget {
-  const _AdminForm({required this.api, this.admin});
+  const _AdminForm({required this.api, this.admin, this.isMe = false});
   final ApiClient api;
   final Admin? admin;
+  final bool isMe;
 
   @override
   State<_AdminForm> createState() => _AdminFormState();
@@ -87,6 +88,7 @@ class _AdminFormState extends State<_AdminForm> {
   late final _name = TextEditingController(text: widget.admin?.name);
   final _phone = TextEditingController();
   final _pin = TextEditingController();
+  late bool _active = widget.admin?.active ?? true;
   bool _busy = false;
   String? _error;
 
@@ -105,8 +107,10 @@ class _AdminFormState extends State<_AdminForm> {
         'name': _name.text,
         if (widget.admin == null) 'phone': _phone.text.replaceAll(RegExp(r'\D'), ''),
         if (_pin.text.isNotEmpty) 'pin': _pin.text,
+        if (widget.admin != null && !widget.isMe) 'active': _active,
       });
-      if (mounted) Navigator.pop(context, true);
+      // Al cambiar el PIN propio la sesión se cierra y esta hoja ya se pudo haber quitado.
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (mounted) setState(() { _error = e.message; _busy = false; });
     }
@@ -127,8 +131,18 @@ class _AdminFormState extends State<_AdminForm> {
           controller: _pin,
           keyboardType: TextInputType.number,
           obscureText: true,
-          decoration: InputDecoration(labelText: isNew ? 'PIN (4 a 8 dígitos)' : 'Nuevo PIN (opcional)'),
+          decoration: InputDecoration(
+            labelText: isNew ? 'PIN (4 a 8 dígitos)' : 'Nuevo PIN (opcional)',
+            helperText: isNew ? null : 'Al cambiarlo se cierra ${widget.isMe ? 'tu' : 'su'} sesión.',
+          ),
         ),
+        if (!isNew && !widget.isMe)
+          SwitchListTile(
+            value: _active,
+            onChanged: (v) => setState(() => _active = v),
+            title: const Text('Activo'),
+            subtitle: const Text('Al desactivarlo se cierra su sesión.'),
+          ),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 8),
         FilledButton(onPressed: _busy ? null : _save, child: const Text('Guardar')),

@@ -40,7 +40,7 @@ class SocketIoConnection implements RealtimeConnection {
 /// Estado de la bandeja de la administradora: lista de solicitudes abiertas, actualizada en tiempo real.
 /// Si se pierde la conexión, al reconectar vuelve a pedir la lista completa para no perder nada.
 class InboxController extends ChangeNotifier {
-  InboxController(this.api, this._connection, {this.onNewRequest});
+  InboxController(this.api, this._connection, {this.onNewRequest, this.onSessionClosed});
 
   final ApiClient api;
   final RealtimeConnection _connection;
@@ -48,11 +48,15 @@ class InboxController extends ChangeNotifier {
   /// Se llama cuando entra una solicitud nueva (para sonar o vibrar).
   final void Function(ServiceRequest)? onNewRequest;
 
+  /// El servidor avisó que esta sesión terminó.
+  final VoidCallback? onSessionClosed;
+
   final Map<String, ServiceRequest> _byId = {};
   bool online = false;
   bool loading = false;
   String? error;
   Timer? _ticker;
+  bool _disposed = false;
 
   List<ServiceRequest> get requests {
     final list = _byId.values.where((r) => isOpen(r.status)).toList()
@@ -80,6 +84,7 @@ class InboxController extends ChangeNotifier {
       if (isNew) onNewRequest?.call(r);
     });
     _connection.on('request.updated', (data) => upsert(ServiceRequest.fromJson(Map<String, dynamic>.from(data as Map))));
+    _connection.on('session.closed', (_) => onSessionClosed?.call());
     _connection.connect();
     refresh();
     // Repinta cada 30 s para actualizar "hace X min" y las alertas de espera.
@@ -108,8 +113,15 @@ class InboxController extends ChangeNotifier {
     }
   }
 
+  /// La sesión puede cerrarse con una consulta en camino.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _ticker?.cancel();
     _connection.dispose();
     super.dispose();

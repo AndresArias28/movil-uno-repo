@@ -87,7 +87,7 @@ describe('Login y bandeja de la administradora (e2e)', () => {
     await request(url).post('/admins').send(data).expect(401);
     await request(url).post('/admins').set(as(token)).send({ ...data, pin: '12' }).expect(400);
     const created = await request(url).post('/admins').set(as(token)).send(data).expect(201);
-    expect(created.body).toEqual({ id: expect.any(String), name: 'Marta', phone: '3003334444' });
+    expect(created.body).toEqual({ id: expect.any(String), name: 'Marta', phone: '3003334444', active: true });
     const again = await request(url).post('/admins').set(as(token)).send(data).expect(409);
     expect(again.body.message).toBe('Ese celular ya está registrado');
 
@@ -111,6 +111,69 @@ describe('Login y bandeja de la administradora (e2e)', () => {
     await request(url).post('/admins').set(auth).send({ phone: '3007778888', name: 'X', pin: '1234' }).expect(403);
     await request(url).patch(`/admins/${driver.body.id}`).set(auth).send({ pin: '1234' }).expect(403);
     await request(url).patch(`/admins/${driver.body.id}`).set(admin).send({ pin: '1234' }).expect(404);
+  });
+
+  describe('cierre de sesiones', () => {
+    const as = (t: string) => ({ Authorization: `Bearer ${t}` });
+    const login = async (phone: string, pin: string) =>
+      (await request(url).post('/auth/login').send({ phone, pin }).expect(200)).body as { token: string; user: { id: string } };
+    /** Conecta y devuelve lo que pasa cuando el servidor cierra la sesión. */
+    const connect = async (t: string) => {
+      const socket = io(url, { auth: { token: t }, transports: ['websocket'], forceNew: true });
+      let notified = false;
+      socket.on('session.closed', () => (notified = true));
+      const closed = new Promise<{ notified: boolean; reason: string }>((resolve) =>
+        socket.on('disconnect', (reason) => resolve({ notified, reason })),
+      );
+      await new Promise<void>((resolve) => socket.on('connect', () => resolve()));
+      await request(url).get('/health'); // deja que el servidor termine de unirlo a sus salas
+      return { socket, closed };
+    };
+
+    it('desactivar a un conductor le corta la API y el tiempo real, y reactivarlo no revive el token viejo', async () => {
+      const driver = await login('3005556666', '1111');
+      const { closed } = await connect(driver.token);
+      await request(url).get('/requests/open').set(as(driver.token)).expect(200);
+
+      // Editar otros datos no lo saca.
+      await request(url).patch(`/drivers/${driver.user.id}`).set(as(token)).send({ name: 'Pedro P', active: true }).expect(200);
+      await request(url).get('/requests/open').set(as(driver.token)).expect(200);
+
+      const res = await request(url).patch(`/drivers/${driver.user.id}`).set(as(token)).send({ active: false }).expect(200);
+      expect(res.body).not.toHaveProperty('sessionVersion');
+      expect(await closed).toEqual({ notified: true, reason: 'io server disconnect' });
+      const denied = await request(url).get('/requests/open').set(as(driver.token)).expect(401);
+      expect(denied.body.message).toContain('Tu sesión se cerró');
+      await request(url).post('/auth/login').send({ phone: '3005556666', pin: '1111' }).expect(401);
+
+      await request(url).patch(`/drivers/${driver.user.id}`).set(as(token)).send({ active: true }).expect(200);
+      await request(url).get('/requests/open').set(as(driver.token)).expect(401);
+      await login('3005556666', '1111');
+    });
+
+    it('cambiar el PIN cierra las sesiones abiertas', async () => {
+      const driver = await login('3005556666', '1111');
+      await request(url).patch(`/drivers/${driver.user.id}`).set(as(token)).send({ pin: '2222' }).expect(200);
+      await request(url).get('/requests/open').set(as(driver.token)).expect(401);
+      await login('3005556666', '2222');
+    });
+
+    it('un administrador desactiva a otro, pero no a sí mismo', async () => {
+      const marta = await login('3003334444', '1357');
+      await request(url).patch(`/admins/${marta.user.id}`).set(as(marta.token)).send({ active: false }).expect(409);
+      await request(url).patch(`/admins/${marta.user.id}`).set(as(token)).send({ active: false }).expect(200);
+      await request(url).get('/requests').set(as(marta.token)).expect(401);
+      await request(url).patch(`/admins/${marta.user.id}`).set(as(token)).send({ active: true }).expect(200);
+    });
+
+    it('si dos administradores se desactivan a la vez, queda uno activo', async () => {
+      const marta = await login('3003334444', '1357');
+      const me = await login('3001112222', '4321');
+      const off = (id: string, t: string) => request(url).patch(`/admins/${id}`).set(as(t)).send({ active: false });
+      const codes = (await Promise.all([off(marta.user.id, me.token), off(me.user.id, marta.token)])).map((r) => r.status);
+      expect(codes.sort()).toEqual([200, 401]);
+      expect(await prisma.user.count({ where: { role: 'ADMIN', active: true } })).toBe(1);
+    });
   });
 
   it('rechaza el WebSocket sin token', async () => {

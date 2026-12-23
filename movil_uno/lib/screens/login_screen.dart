@@ -14,7 +14,16 @@ class _LoginScreenState extends State<LoginScreen> {
   final _phone = TextEditingController();
   final _pin = TextEditingController();
   bool _busy = false;
-  String? _error;
+  late String? _error = widget.session.notice;
+
+  @override
+  void initState() {
+    super.initState();
+    // Si la sesión se cerró con otra pantalla abierta encima, se quita para que se vea esta.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+    });
+  }
 
   Future<void> _submit() async {
     if (_phone.text.trim().isEmpty || _pin.text.isEmpty) {

@@ -33,6 +33,7 @@ class _DriverScreenState extends State<DriverScreen> {
     for (final event in ['request.published', 'request.taken', 'request.assigned', 'request.cancelled', 'request.updated']) {
       widget.connection.on(event, (_) => _load());
     }
+    widget.connection.on('session.closed', (_) => widget.session.closed());
     widget.connection.on('connect', (_) => _load());
     widget.connection.connect();
     _load();

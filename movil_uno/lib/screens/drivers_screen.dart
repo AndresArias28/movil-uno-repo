@@ -165,7 +165,7 @@ class _DriverFormState extends State<_DriverForm> {
           controller: _pin,
           keyboardType: TextInputType.number,
           obscureText: true,
-          decoration: InputDecoration(labelText: widget.driver == null ? 'PIN (4 a 8 dígitos)' : 'Nuevo PIN (opcional)'),
+          decoration: InputDecoration(labelText: widget.driver == null ? 'PIN (4 a 8 dígitos)' : 'Nuevo PIN (opcional)', helperText: widget.driver == null ? null : 'Al cambiarlo se cierra su sesión.'),
         ),
         Row(children: [
           Expanded(child: TextField(controller: _plate, decoration: const InputDecoration(labelText: 'Placa'))),
@@ -177,7 +177,7 @@ class _DriverFormState extends State<_DriverForm> {
           const SizedBox(width: 12),
           Expanded(child: TextField(controller: _dueDay, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Día de pago (1-28)'))),
         ]),
-        SwitchListTile(value: _active, onChanged: (v) => setState(() => _active = v), title: const Text('Activo')),
+        SwitchListTile(value: _active, onChanged: (v) => setState(() => _active = v), title: const Text('Activo'), subtitle: const Text('Al desactivarlo se cierra su sesión.')),
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 8),
         FilledButton(onPressed: _busy ? null : _save, child: const Text('Guardar')),

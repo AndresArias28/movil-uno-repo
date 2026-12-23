@@ -122,4 +122,56 @@ void main() {
     expect(find.text('Marta'), findsOneWidget);
     expect(find.text('3003334444'), findsOneWidget);
   });
+
+  for (final byEvent in [true, false]) {
+    testWidgets('la sesión se cierra sola ${byEvent ? 'con el aviso del servidor' : 'cuando la API responde 401'}', (tester) async {
+      SharedPreferences.setMockInitialValues({'token': 't', 'userId': 'd', 'name': 'Pedro', 'role': 'CONDUCTOR'});
+      final prefs = await SharedPreferences.getInstance();
+      var active = true;
+      final mock = MockClient((req) async => active
+          ? http.Response(req.url.path == '/requests/mine' ? 'null' : '[]', 200)
+          : http.Response(jsonEncode({'message': 'Tu cuenta no está activa'}), 401, headers: {'content-type': 'application/json; charset=utf-8'}));
+      final conn = FakeConnection();
+      await tester.pumpWidget(UnoMovilApp(session: Session(ApiClient('http://api', client: mock), prefs), connect: (_) => conn));
+      await tester.pumpAndSettle();
+      expect(find.text('Pedro'), findsOneWidget);
+
+      active = false;
+      conn.emit(byEvent ? 'session.closed' : 'connect', null);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login')), findsOneWidget);
+      expect(find.textContaining(byEvent ? 'Tu sesión se cerró' : 'Tu cuenta no está activa'), findsOneWidget);
+      expect(prefs.getString('token'), isNull);
+    });
+  }
+
+  testWidgets('al cambiar el PIN propio vuelve al inicio aunque haya pantallas abiertas encima', (tester) async {
+    SharedPreferences.setMockInitialValues({'token': 't', 'userId': 'u', 'name': 'Santiago', 'role': 'ADMIN'});
+    final prefs = await SharedPreferences.getInstance();
+    final conn = FakeConnection();
+    final mock = MockClient((req) async {
+      if (req.url.path == '/requests') return http.Response('[]', 200);
+      final me = {'id': 'u', 'name': 'Santiago', 'phone': '3001112222', 'active': true};
+      if (req.method == 'GET') return http.Response(jsonEncode([me]), 200);
+      expect((jsonDecode(req.body) as Map).keys, unorderedEquals(['name', 'pin'])); // no ofrece desactivarse
+      conn.emit('session.closed', null); // el aviso llega antes que la respuesta
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      return http.Response(jsonEncode(me), 200);
+    });
+    await tester.pumpWidget(UnoMovilApp(session: Session(ApiClient('http://api', client: mock), prefs), connect: (_) => conn));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Administradores'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Editar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Switch), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Nuevo PIN (opcional)'), '2468');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Administradores'), findsNothing);
+    expect(find.byKey(const Key('login')), findsOneWidget);
+    expect(find.textContaining('Tu sesión se cerró'), findsOneWidget);
+  });
 }

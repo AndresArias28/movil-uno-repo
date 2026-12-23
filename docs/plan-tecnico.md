@@ -32,6 +32,11 @@ El esquema real está en `backend/prisma/schema.prisma`. Lo que se agregó:
   `assignedDriverId`, `assignedAt`, `startedAt` y `finishedAt`
   (migración `20261214120000_asignacion_y_mensualidades`).
 
+`User.sessionVersion` (migración `20261223210000_cierre_de_sesiones`) va en el JWT como `sv`. Sube al
+desactivar la cuenta o cambiar el PIN, y en cada petición se compara con la base: así un token de 30
+días se puede anular sin guardar una lista de sesiones. Los tokens anteriores a este campo valen como
+versión 0, de modo que instalarlo no saca a nadie.
+
 La mora **no se guarda**: `src/payments/debt.ts` la calcula con los meses transcurridos y los
 pagos registrados. Así no hay tarea programada ni estado que se desincronice.
 
@@ -63,7 +68,7 @@ src/payments/  fase 3: registro de pagos
 | GET | `/requests/mine` | conductor | Su viaje asignado |
 | POST | `/requests/:id/start` / `/finish` | conductor | Reportar en curso y finalizado |
 | GET | `/drivers` · POST · PATCH `/drivers/:id` | admin | Conductores, su móvil y su mensualidad |
-| GET | `/admins` · POST · PATCH `/admins/:id` | admin | Cuentas de administrador: crear, cambiar nombre o PIN |
+| GET | `/admins` · POST · PATCH `/admins/:id` | admin | Cuentas de administrador: crear, cambiar nombre o PIN, desactivar |
 | GET | `/drivers/debts` | admin | **Conductores en mora**, con meses y monto |
 | POST | `/drivers/:id/payments` | admin | Registrar un pago |
 
