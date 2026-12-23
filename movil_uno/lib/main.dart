@@ -71,6 +71,7 @@ class _AdminHomeState extends State<_AdminHome> {
         HapticFeedback.heavyImpact();
         SystemSound.play(SystemSoundType.alert);
       },
+      onSessionClosed: widget.session.closed,
     )..start();
   }
 

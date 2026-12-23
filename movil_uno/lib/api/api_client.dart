@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/admin.dart';
 import '../models/driver.dart';
 import '../models/service_request.dart';
 
@@ -22,6 +23,9 @@ class ApiClient {
   final http.Client _http;
   String? token;
 
+  /// El servidor ya no acepta este token: cuenta desactivada, PIN cambiado o sesión vencida.
+  void Function(String message)? onSessionClosed;
+
   static const _timeout = Duration(seconds: 15);
 
   Map<String, String> get _headers => {
@@ -31,6 +35,7 @@ class ApiClient {
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
     final uri = Uri.parse('$baseUrl$path');
+    final sentToken = token;
     final req = http.Request(method, uri)..headers.addAll(_headers);
     if (body != null) req.body = jsonEncode(body);
     final http.Response res;
@@ -42,6 +47,8 @@ class ApiClient {
     final data = res.body.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
     if (res.statusCode >= 400) {
       final msg = data is Map && data['message'] is String ? data['message'] as String : 'Error ${res.statusCode}';
+      // Solo si el token rechazado sigue siendo el actual: una respuesta tardía no debe sacar a quien ya volvió a entrar.
+      if (res.statusCode == 401 && sentToken != null && sentToken == token) onSessionClosed?.call(msg);
       throw ApiException(res.statusCode, msg);
     }
     return data;
@@ -106,6 +113,16 @@ class ApiClient {
 
   Future<void> registerPayment(String driverId, String period, int amount) =>
       _send('POST', '/drivers/$driverId/payments', {'period': period, 'amount': amount});
+
+  // --- Administradores ---
+
+  Future<List<Admin>> admins() async {
+    final data = await _send('GET', '/admins') as List;
+    return data.map((e) => Admin.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Admin> saveAdmin({String? id, required Map<String, dynamic> data}) async =>
+      Admin.fromJson(await _send(id == null ? 'POST' : 'PATCH', id == null ? '/admins' : '/admins/$id', data) as Map<String, dynamic>);
 
   Future<void> simulateMessage({String? phone, String? name, String? text, double? latitude, double? longitude}) =>
       _send('POST', '/dev/simulate-message', {

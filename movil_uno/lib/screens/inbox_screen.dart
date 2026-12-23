@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/service_request.dart';
 import '../state/inbox_controller.dart';
 import '../state/session.dart';
+import 'admins_screen.dart';
 import 'drivers_screen.dart';
 import 'request_detail_screen.dart';
 import 'simulator_sheet.dart';
@@ -33,10 +34,16 @@ class InboxScreen extends StatelessWidget {
                   if (v == 'drivers') {
                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => DriversScreen(api: inbox.api)));
                   }
+                  if (v == 'admins') {
+                    Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => AdminsScreen(api: inbox.api, currentUserId: session.userId),
+                    ));
+                  }
                   if (v == 'logout') session.logout();
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'drivers', child: Text('Conductores y mensualidades')),
+                  PopupMenuItem(value: 'admins', child: Text('Administradores')),
                   PopupMenuItem(value: 'sim', child: Text('Simular mensaje de prueba')),
                   PopupMenuItem(value: 'logout', child: Text('Cerrar sesión')),
                 ],

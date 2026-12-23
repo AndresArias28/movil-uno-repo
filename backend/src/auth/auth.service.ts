@@ -11,6 +11,11 @@ export interface AuthUser {
   name: string;
 }
 
+/** Lo que va firmado en el token. Los emitidos antes de existir `sv` equivalen a la versión 0. */
+type TokenPayload = AuthUser & { sv?: number };
+
+export const SESSION_CLOSED = 'Tu sesión se cerró. Vuelve a entrar; si no puedes, comunícate con la oficina.';
+
 @Injectable()
 export class AuthService implements OnModuleInit {
   private readonly logger = new Logger(AuthService.name);
@@ -45,7 +50,7 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Celular o PIN incorrectos');
     }
     this.failures.delete(phone);
-    const payload: AuthUser = { sub: user.id, role: user.role, name: user.name };
+    const payload: TokenPayload = { sub: user.id, role: user.role, name: user.name, sv: user.sessionVersion };
     return { token: await this.jwt.signAsync(payload), user: { id: user.id, role: user.role, name: user.name } };
   }
 
@@ -68,7 +73,19 @@ export class AuthService implements OnModuleInit {
     this.failures.set(phone, { count: failed.count + 1, until: now + lockMs });
   }
 
-  verify(token: string): Promise<AuthUser> {
-    return this.jwt.verifyAsync<AuthUser>(token);
+  /**
+   * Valida la firma y que la cuenta siga activa con la misma versión de sesión.
+   * Un fallo de la base de datos no se traduce a 401: la app cerraría la sesión sin motivo.
+   */
+  async verify(token: string): Promise<AuthUser> {
+    const payload = await this.jwt.verifyAsync<TokenPayload>(token).catch(() => {
+      throw new UnauthorizedException(SESSION_CLOSED);
+    });
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, role: true, name: true, active: true, sessionVersion: true },
+    });
+    if (!user?.active || user.sessionVersion !== (payload.sv ?? 0)) throw new UnauthorizedException(SESSION_CLOSED);
+    return { sub: user.id, role: user.role, name: user.name };
   }
 }

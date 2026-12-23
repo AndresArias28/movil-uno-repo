@@ -10,6 +10,10 @@
    uno ve su pantalla según su rol.
 4. Entre como administradora, abra **Conductores y mensualidades** en el menú y registre cada
    conductor con su celular, PIN, placa, color y mensualidad. Con eso ya puede entrar a la app.
+   Para dar acceso a otra persona de la oficina, use **Administradores > Nuevo** en el mismo menú:
+   tendrá los mismos permisos. Ahí también se le pone un PIN nuevo si lo olvida.
+   Para quitarle el acceso a un conductor o a un administrador, edítelo y apague **Activo**: su
+   sesión se cierra de inmediato. Lo mismo pasa al cambiarle el PIN.
 5. Para probar sin WhatsApp, deje `ENABLE_SIMULATOR=true` y use **Simular mensaje de prueba** en
    el menú. Póngalo en `false` al salir a producción.
 

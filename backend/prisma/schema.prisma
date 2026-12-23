@@ -128,6 +128,8 @@ model User {
   phone      String   @unique // 10 dígitos colombianos, ej. 3001234567
   pinHash    String
   active     Boolean  @default(true)
+  /// Sube al desactivar la cuenta o cambiar el PIN: los tokens con otra versión dejan de servir.
+  sessionVersion Int  @default(0)
   // Datos del conductor
   plate      String?  @unique
   carColor   String?

@@ -32,6 +32,11 @@ El esquema real está en `backend/prisma/schema.prisma`. Lo que se agregó:
   `assignedDriverId`, `assignedAt`, `startedAt` y `finishedAt`
   (migración `20261214120000_asignacion_y_mensualidades`).
 
+`User.sessionVersion` (migración `20261223210000_cierre_de_sesiones`) va en el JWT como `sv`. Sube al
+desactivar la cuenta o cambiar el PIN, y en cada petición se compara con la base: así un token de 30
+días se puede anular sin guardar una lista de sesiones. Los tokens anteriores a este campo valen como
+versión 0, de modo que instalarlo no saca a nadie.
+
 La mora **no se guarda**: `src/payments/debt.ts` la calcula con los meses transcurridos y los
 pagos registrados. Así no hay tarea programada ni estado que se desincronice.
 
@@ -39,7 +44,7 @@ pagos registrados. Así no hay tarea programada ni estado que se desincronice.
 
 ```
 src/auth/      login con PIN, JWT, guard de rol
-src/users/     alta y edición de conductores, con su mora (sólo ADMIN)
+src/users/     alta y edición de conductores, con su mora, y de administradores (sólo ADMIN)
 src/requests/  bandeja, respuesta al cliente, interés, asignación, avance
 src/realtime/  gateway de socket.io con las salas admins / drivers / user:<id>
 src/payments/  fase 3: registro de pagos
@@ -63,6 +68,7 @@ src/payments/  fase 3: registro de pagos
 | GET | `/requests/mine` | conductor | Su viaje asignado |
 | POST | `/requests/:id/start` / `/finish` | conductor | Reportar en curso y finalizado |
 | GET | `/drivers` · POST · PATCH `/drivers/:id` | admin | Conductores, su móvil y su mensualidad |
+| GET | `/admins` · POST · PATCH `/admins/:id` | admin | Cuentas de administrador: crear, cambiar nombre o PIN, desactivar |
 | GET | `/drivers/debts` | admin | **Conductores en mora**, con meses y monto |
 | POST | `/drivers/:id/payments` | admin | Registrar un pago |
 
@@ -117,6 +123,7 @@ lib/
   screens/inbox_screen.dart        bandeja de la administradora
   screens/request_detail_screen.dart  conversación, respuesta, interesados y Asignar
   screens/drivers_screen.dart      conductores, mensualidad y mora (fase 3)
+  screens/admins_screen.dart       cuentas de administrador
   screens/driver_screen.dart       viajes disponibles y el viaje del conductor
   screens/simulator_sheet.dart     mensajes de prueba sin WhatsApp
 ```

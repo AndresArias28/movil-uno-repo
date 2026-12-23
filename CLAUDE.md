@@ -75,6 +75,9 @@ Puntos que conviene conocer antes de tocar nada:
 - **Autorización**: `AuthGuard` + `@Roles(...)` se aplican por controlador (`APP_GUARD` no está
   global); un controlador nuevo necesita su `@UseGuards(AuthGuard)`. El webhook y `/health` son
   públicos a propósito.
+- **Sesiones**: `AuthService.verify` consulta la cuenta en cada petición y conexión. Desactivarla o cambiar el
+  PIN sube `User.sessionVersion`, anula los tokens y emite `session.closed` (`closeSessions`). Un 401 con token
+  hace que la app cierre la sesión: no uses 401 para otra cosa.
 - **Simulador**: `POST /dev/simulate-message` (solo ADMIN) inyecta un webhook falso; depende de
   `ENABLE_SIMULATOR`, que debe quedar en `false` en producción.
 

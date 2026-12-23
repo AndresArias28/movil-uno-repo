@@ -75,6 +75,30 @@ describe('bloqueo por PIN errado', () => {
   });
 });
 
+describe('verify', () => {
+  const setup = (user: unknown, payload: Record<string, unknown> = {}) => {
+    const findUnique = user instanceof Error ? jest.fn().mockRejectedValue(user) : jest.fn().mockResolvedValue(user);
+    const jwt = { verifyAsync: jest.fn().mockResolvedValue({ sub: 'a', role: 'CONDUCTOR', name: 'Ana', ...payload }) };
+    return new AuthService({ user: { findUnique } } as any, jwt as any, {} as any);
+  };
+  const ana = { id: 'a', role: 'CONDUCTOR', name: 'Ana', active: true, sessionVersion: 0 };
+
+  it('acepta un token sin versión mientras la cuenta no haya cambiado', async () => {
+    await expect(setup(ana).verify('t')).resolves.toEqual({ sub: 'a', role: 'CONDUCTOR', name: 'Ana' });
+    await expect(setup({ ...ana, sessionVersion: 1 }).verify('t')).rejects.toThrow('Tu sesión se cerró');
+  });
+
+  it('rechaza la cuenta inactiva, la que ya no existe y la versión vieja', async () => {
+    await expect(setup({ ...ana, active: false }).verify('t')).rejects.toThrow('Tu sesión se cerró');
+    await expect(setup(null).verify('t')).rejects.toThrow('Tu sesión se cerró');
+    await expect(setup({ ...ana, sessionVersion: 2 }, { sv: 1 }).verify('t')).rejects.toThrow('Tu sesión se cerró');
+  });
+
+  it('si falla la base de datos no responde 401, para que la app no cierre la sesión', async () => {
+    await expect(setup(new Error('sin base')).verify('t')).rejects.toThrow('sin base');
+  });
+});
+
 describe('onModuleInit', () => {
   it('crea la cuenta de la administradora sin dejar su celular en el registro', async () => {
     const prisma = { user: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 'adm-1' }) } };

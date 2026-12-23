@@ -15,11 +15,7 @@ export class AuthGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest();
     const header: string | undefined = req.headers.authorization;
     if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
-    try {
-      req.user = await this.auth.verify(header.slice(7));
-    } catch {
-      throw new UnauthorizedException();
-    }
+    req.user = await this.auth.verify(header.slice(7));
     const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (roles && !roles.includes(req.user.role)) throw new ForbiddenException();
     return true;
