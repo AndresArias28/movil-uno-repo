@@ -52,6 +52,21 @@ Guía detallada de dónde sacar cada ID: [whatsapp-meta.md](whatsapp-meta.md).
    - Suscríbete al campo **messages**. Si el número está en coexistencia con la app WhatsApp Business, suscríbete también a **smb_message_echoes**, para que las respuestas enviadas desde el celular queden en el historial.
 6. Escribe desde tu celular al número de prueba. En `docker compose logs api` debe aparecer el mensaje, y debes recibir la respuesta automática.
 
+## Variante: VPS compartido (instalación actual)
+
+El VPS de Lightsail ya corre otros dos servicios con nginx en 80/443, así que ahí **no** se usa Caddy ni los pasos 2 y 3.
+
+- Carpeta en el servidor: `/home/ubuntu/apps/movil-uno`, con `docker-compose.yml`, `docker-compose.vps.yml` y `.env` (incluye `COMPOSE_FILE`, que une los dos archivos).
+- La API escucha solo en `127.0.0.1:3335`. El sitio de nginx es `infra/nginx-api-unomovil.conf` y el certificado lo renueva certbot (webroot `/var/www/html`).
+- Docker es el paquete `docker.io` de Ubuntu y se usa con `sudo`. No instalar además `docker-ce`.
+- Cambiar el `.env`: `nano .env && sudo docker compose up -d`.
+- Actualizar la API, desde el PC en `backend/` (la imagen no se compila en el servidor para no quitarle RAM a los otros servicios):
+
+```bash
+docker build --platform linux/amd64 -t movil-uno-api:latest .
+docker save movil-uno-api:latest | gzip | ssh -i LLAVE.pem ubuntu@IP_DEL_VPS 'gunzip | sudo docker load && cd ~/apps/movil-uno && sudo docker compose up -d'
+```
+
 ## Operación
 
 - Ver registros: `docker compose logs -f api`
