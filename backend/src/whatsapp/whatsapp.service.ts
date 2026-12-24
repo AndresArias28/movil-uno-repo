@@ -87,7 +87,13 @@ export class WhatsappService {
         if (!request) {
           // Nace publicada: los conductores deben verla apenas el cliente la pide.
           request = await tx.serviceRequest.create({
-            data: { clientId: client.id, phoneNumberId: msg.phoneNumberId, status: 'PUBLICADA', publishedAt: new Date() },
+            data: {
+              clientId: client.id,
+              phoneNumberId: msg.phoneNumberId,
+              status: 'PUBLICADA',
+              publishedAt: new Date(),
+              statusChanges: { create: { toStatus: 'PUBLICADA' } }, // sin usuario: la creó el cliente
+            },
           });
         }
         if (msg.phoneNumberId && msg.phoneNumberId !== request.phoneNumberId) {

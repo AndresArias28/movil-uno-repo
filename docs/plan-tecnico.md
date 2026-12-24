@@ -38,6 +38,11 @@ desactivar la cuenta o cambiar el PIN, y en cada petición se compara con la bas
 días se puede anular sin guardar una lista de sesiones. Los tokens anteriores a este campo valen como
 versión 0, de modo que instalarlo no saca a nadie.
 
+`RequestStatusChange` (migración `20261224052614_historial_estados`) guarda cada cambio de estado de una
+solicitud: estado anterior, estado nuevo, fecha y hora, y responsable (`userId`; vacío si fue el cliente al
+escribir por WhatsApp). La fila se escribe en la misma transacción que el cambio, así que no puede quedar uno
+sin el otro. Las solicitudes anteriores a la migración no tienen los cambios previos: no se sabe quién los hizo.
+
 La mora **no se guarda**: `src/payments/debt.ts` la calcula con los meses transcurridos y los
 pagos registrados. Así no hay tarea programada ni estado que se desincronice.
 
