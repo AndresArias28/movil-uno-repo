@@ -133,7 +133,7 @@ export class RequestsService {
     return file;
   }
 
-  async update(id: string, data: { address?: string; status?: RequestStatus }) {
+  async update(id: string, data: { address?: string; status?: RequestStatus }, userId: string) {
     const patch: Prisma.ServiceRequestUpdateInput = {};
     if (data.address !== undefined) patch.address = data.address?.trim() || null;
     if (data.status !== undefined) {
@@ -146,11 +146,25 @@ export class RequestsService {
       patch.startedAt = null;
       patch.finishedAt = null;
     }
-    const previous = await this.prisma.serviceRequest.findUnique({ where: { id }, select: { assignedDriverId: true } });
-    if (!previous) throw new NotFoundException();
-    await this.prisma.$transaction(async (tx) => {
+    const previous = await this.prisma.$transaction(async (tx) => {
+      // Bloquea la fila: el conductor puede estar arrancando o terminando el viaje en este momento.
+      await tx.$queryRaw`SELECT 1 FROM "ServiceRequest" WHERE "id" = ${id} FOR UPDATE`;
+      const current = await tx.serviceRequest.findUnique({ where: { id }, select: { status: true, assignedDriverId: true } });
+      if (!current) throw new NotFoundException();
+      if (patch.status === 'CANCELADA' && current.status === 'FINALIZADA') {
+        throw new ConflictException('El servicio ya finalizó y no se puede cancelar');
+      }
       await tx.serviceRequest.update({ where: { id }, data: patch });
-      if (patch.status === 'CANCELADA') await tx.requestInterest.deleteMany({ where: { requestId: id } });
+      if (patch.status === 'CANCELADA') {
+        await tx.requestInterest.deleteMany({ where: { requestId: id } });
+        // Repetir la cancelación (ej. un reintento con mala señal) no es otro cambio.
+        if (current.status !== 'CANCELADA') {
+          await tx.requestStatusChange.create({
+            data: { requestId: id, fromStatus: current.status, toStatus: 'CANCELADA', userId, at: new Date() },
+          });
+        }
+      }
+      return current;
     });
     if (patch.status === 'CANCELADA') {
       this.realtime.toDrivers('request.taken', { id });
@@ -215,7 +229,7 @@ export class RequestsService {
    * La administradora asigna el viaje a uno de los interesados. Es la operación delicada:
    * va en transacción y falla con 409 si alguien ya lo tomó, en vez de reasignar en silencio.
    */
-  async assign(id: string, driverId: string): Promise<RequestSummary> {
+  async assign(id: string, driverId: string, userId: string): Promise<RequestSummary> {
     if (!driverId) throw new BadRequestException('Falta el conductor');
     const { clientId, driver, others } = await this.prisma.$transaction(async (tx) => {
       const current = await tx.serviceRequest.findUnique({
@@ -233,6 +247,9 @@ export class RequestsService {
         data: { status: 'ASIGNADA', assignedDriverId: driverId, assignedAt: new Date() },
       });
       if (!changed.count) throw new ConflictException('El viaje ya fue asignado');
+      await tx.requestStatusChange.create({
+        data: { requestId: id, fromStatus: current.status, toStatus: 'ASIGNADA', userId, at: new Date() },
+      });
       return {
         clientId: current.clientId,
         driver: chosen.driver,
@@ -258,11 +275,16 @@ export class RequestsService {
   async advance(id: string, driverId: string, action: 'start' | 'finish'): Promise<RequestSummary> {
     const from: RequestStatus = action === 'start' ? 'ASIGNADA' : 'EN_CURSO';
     const to: RequestStatus = action === 'start' ? 'EN_CURSO' : 'FINALIZADA';
-    const changed = await this.prisma.serviceRequest.updateMany({
-      where: { id, assignedDriverId: driverId, status: from },
-      data: { status: to, ...(action === 'start' ? { startedAt: new Date() } : { finishedAt: new Date() }) },
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.serviceRequest.updateMany({
+        where: { id, assignedDriverId: driverId, status: from },
+        data: { status: to, ...(action === 'start' ? { startedAt: new Date() } : { finishedAt: new Date() }) },
+      });
+      if (!changed.count) throw new ConflictException('El viaje no está en ese estado');
+      await tx.requestStatusChange.create({
+        data: { requestId: id, fromStatus: from, toStatus: to, userId: driverId, at: new Date() },
+      });
     });
-    if (!changed.count) throw new ConflictException('El viaje no está en ese estado');
     const summary = await this.notifyChanged(id, false);
     this.realtime.toUser(driverId, 'request.updated', summary);
     return summary;

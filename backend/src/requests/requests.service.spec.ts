@@ -14,7 +14,7 @@ describe('asignación', () => {
     ],
   };
 
-  const tx = { serviceRequest: { findUnique: jest.fn(), updateMany: jest.fn() } };
+  const tx = { serviceRequest: { findUnique: jest.fn(), updateMany: jest.fn() }, requestStatusChange: { create: jest.fn() } };
   const prisma = {
     $transaction: jest.fn((fn: any) => fn(tx)),
     serviceRequest: { findUnique: jest.fn() },
@@ -44,7 +44,7 @@ describe('asignación', () => {
   });
 
   it('asigna al elegido, le avisa y le cierra el viaje a los demás', async () => {
-    await service.assign('r', 'a');
+    await service.assign('r', 'a', 'admin');
     expect(tx.serviceRequest.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: 'ASIGNADA', assignedDriverId: 'a' }) }),
     );
@@ -60,22 +60,23 @@ describe('asignación', () => {
 
   it('da 409 si ya estaba asignada', async () => {
     tx.serviceRequest.findUnique.mockResolvedValue({ ...open, status: 'ASIGNADA', assignedDriverId: 'b' });
-    await expect(service.assign('r', 'a')).rejects.toMatchObject({ status: 409 });
+    await expect(service.assign('r', 'a', 'admin')).rejects.toMatchObject({ status: 409 });
     expect(whatsapp.sendToClient).not.toHaveBeenCalled();
   });
 
   it('da 409 si otro ganó la carrera dentro de la transacción', async () => {
     tx.serviceRequest.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.assign('r', 'a')).rejects.toMatchObject({ status: 409 });
+    await expect(service.assign('r', 'a', 'admin')).rejects.toMatchObject({ status: 409 });
+    expect(tx.requestStatusChange.create).not.toHaveBeenCalled();
   });
 
   it('da 400 si el conductor no se reportó', async () => {
-    await expect(service.assign('r', 'z')).rejects.toMatchObject({ status: 400 });
+    await expect(service.assign('r', 'z', 'admin')).rejects.toMatchObject({ status: 400 });
   });
 
   it('da 400 si el conductor está inactivo', async () => {
     tx.serviceRequest.findUnique.mockResolvedValue({ ...open, interests: [{ driverId: 'a', driver: { ...ana, active: false } }] });
-    await expect(service.assign('r', 'a')).rejects.toMatchObject({ status: 400 });
+    await expect(service.assign('r', 'a', 'admin')).rejects.toMatchObject({ status: 400 });
   });
 });
 
@@ -128,7 +129,12 @@ describe('notas de voz y fotos', () => {
 describe('aviso al conductor cuando cambia el servicio', () => {
   const realtime = { toAdmins: jest.fn(), toDrivers: jest.fn(), toUser: jest.fn() };
   const findUnique = jest.fn();
-  const tx = { serviceRequest: { update: jest.fn() }, requestInterest: { deleteMany: jest.fn() } };
+  const tx = {
+    $queryRaw: jest.fn(),
+    serviceRequest: { findUnique, update: jest.fn() },
+    requestInterest: { deleteMany: jest.fn() },
+    requestStatusChange: { create: jest.fn() },
+  };
   const prisma = { $transaction: (fn: any) => fn(tx), serviceRequest: { findUnique } };
   const service = new RequestsService(prisma as any, realtime as any, {} as any, { labelFor: () => null } as any);
   const stored = (status: string, driver: object | null) =>
@@ -140,14 +146,14 @@ describe('aviso al conductor cuando cambia el servicio', () => {
 
   it('publicada: a todos los conductores, sin datos del cliente', async () => {
     stored('PUBLICADA', null);
-    await service.update('r', { address: 'Calle 5' });
+    await service.update('r', { address: 'Calle 5' }, 'admin');
     expect(realtime.toDrivers.mock.calls).toEqual([['request.updated', { id: 'r' }]]);
     expect(realtime.toUser).not.toHaveBeenCalled();
   });
 
   it('asignada: solo al conductor del viaje', async () => {
     stored('ASIGNADA', { id: 'a' });
-    await service.update('r', { address: 'Calle 5' });
+    await service.update('r', { address: 'Calle 5' }, 'admin');
     expect(realtime.toUser.mock.calls).toEqual([['a', 'request.updated', { id: 'r' }]]);
     expect(realtime.toDrivers).not.toHaveBeenCalled();
   });
@@ -166,7 +172,7 @@ describe('aviso al conductor cuando cambia el servicio', () => {
 
   it('cancelada: solo el aviso de cancelación', async () => {
     stored('CANCELADA', null);
-    await service.update('r', { address: 'Calle 5', status: 'CANCELADA' });
+    await service.update('r', { address: 'Calle 5', status: 'CANCELADA' }, 'admin');
     expect(realtime.toDrivers.mock.calls).toEqual([['request.taken', { id: 'r' }]]);
   });
 });

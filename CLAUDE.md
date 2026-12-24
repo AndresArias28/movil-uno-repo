@@ -73,6 +73,8 @@ Puntos que conviene conocer antes de tocar nada:
   error que pueda traer un número pasa por `maskPhones` (`src/common/redact.ts`).
 - **La mora no se guarda**: `src/payments/debt.ts` la calcula desde `User.createdAt` y los
   `DriverPayment`. No hay tarea programada ni campo que desincronizar.
+- **Historial de estados**: todo cambio de `ServiceRequest.status` agrega una fila a `RequestStatusChange`
+  en la misma transacción, con el responsable (`userId`; vacío = el cliente por WhatsApp).
 - **Autorización**: `AuthGuard` + `@Roles(...)` se aplican por controlador (`APP_GUARD` no está
   global); un controlador nuevo necesita su `@UseGuards(AuthGuard)`. El webhook y `/health` son
   públicos a propósito.

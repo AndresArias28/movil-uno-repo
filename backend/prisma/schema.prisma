@@ -50,6 +50,7 @@ model ServiceRequest {
   startedAt        DateTime?
   finishedAt       DateTime?
   interests        RequestInterest[]
+  statusChanges    RequestStatusChange[]
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
   messages  InboundMessage[]
@@ -141,6 +142,22 @@ model User {
   interests  RequestInterest[]
   assigned   ServiceRequest[]
   payments   DriverPayment[]
+  statusChanges RequestStatusChange[]
+}
+
+/// Historial de estados de una solicitud: qué cambió, cuándo y quién lo hizo. Solo se agregan filas.
+model RequestStatusChange {
+  id         String         @id @default(uuid())
+  requestId  String
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  fromStatus RequestStatus? // vacío: la solicitud se creó
+  toStatus   RequestStatus
+  /// Responsable. Vacío: el cliente, al escribir por WhatsApp.
+  userId     String?
+  user       User?          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  at         DateTime       @default(now())
+
+  @@index([requestId, at])
 }
 
 /// Un conductor se reportó interesado en una solicitud. La administradora elige entre estos.

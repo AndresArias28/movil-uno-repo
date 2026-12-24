@@ -48,8 +48,12 @@ export class RequestsController {
 
   @Patch(':id')
   @Roles('ADMIN')
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: { address?: string; status?: RequestStatus }) {
-    return this.requests.update(id, body ?? {});
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { address?: string; status?: RequestStatus },
+    @Req() req: { user: AuthUser },
+  ) {
+    return this.requests.update(id, body ?? {}, req.user.sub);
   }
 
   @Post(':id/reply')
@@ -60,8 +64,8 @@ export class RequestsController {
 
   @Post(':id/assign')
   @Roles('ADMIN')
-  assign(@Param('id', ParseUUIDPipe) id: string, @Body() body: { driverId?: string }) {
-    return this.requests.assign(id, body?.driverId ?? '');
+  assign(@Param('id', ParseUUIDPipe) id: string, @Body() body: { driverId?: string }, @Req() req: { user: AuthUser }) {
+    return this.requests.assign(id, body?.driverId ?? '', req.user.sub);
   }
 
   // --- Conductor ---
