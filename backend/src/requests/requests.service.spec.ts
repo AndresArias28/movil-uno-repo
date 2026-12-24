@@ -125,7 +125,7 @@ describe('notas de voz y fotos', () => {
   });
 });
 
-describe('aviso al conductor cuando cambia la dirección', () => {
+describe('aviso al conductor cuando cambia el servicio', () => {
   const realtime = { toAdmins: jest.fn(), toDrivers: jest.fn(), toUser: jest.fn() };
   const findUnique = jest.fn();
   const tx = { serviceRequest: { update: jest.fn() }, requestInterest: { deleteMany: jest.fn() } };
@@ -150,6 +150,18 @@ describe('aviso al conductor cuando cambia la dirección', () => {
     await service.update('r', { address: 'Calle 5' });
     expect(realtime.toUser.mock.calls).toEqual([['a', 'request.updated', { id: 'r' }]]);
     expect(realtime.toDrivers).not.toHaveBeenCalled();
+  });
+
+  it('otro mensaje del cliente (ej. la ubicación) refresca a los conductores', async () => {
+    stored('PUBLICADA', null);
+    await service.notifyMessage('r', false);
+    expect(realtime.toDrivers.mock.calls).toEqual([['request.updated', { id: 'r' }]]);
+  });
+
+  it('el primer mensaje solo publica la solicitud, sin aviso repetido', async () => {
+    stored('PUBLICADA', null);
+    await service.notifyMessage('r', true);
+    expect(realtime.toDrivers.mock.calls.map(([event]) => event)).toEqual(['request.published']);
   });
 
   it('cancelada: solo el aviso de cancelación', async () => {

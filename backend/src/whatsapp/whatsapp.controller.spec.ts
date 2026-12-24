@@ -23,7 +23,7 @@ describe('WhatsappController', () => {
       handleStatus: jest.fn().mockResolvedValue({ updated: true }),
       acknowledge: jest.fn().mockResolvedValue(undefined),
     };
-    requests = { notifyChanged: jest.fn().mockResolvedValue({}) };
+    requests = { notifyMessage: jest.fn().mockResolvedValue({}) };
     controller = new WhatsappController(service, requests, config, new WhatsappLines(config));
     logs = [];
     jest.spyOn(Logger.prototype, 'log').mockImplementation((m) => void logs.push(String(m)));
@@ -62,7 +62,7 @@ describe('WhatsappController', () => {
     await controller.receive(req, sig, body);
     await controller.receive(req, sig, body);
     expect(service.handle).toHaveBeenCalledTimes(2);
-    expect(requests.notifyChanged).toHaveBeenCalledTimes(1);
+    expect(requests.notifyMessage).toHaveBeenCalledTimes(1);
     expect(service.acknowledge).toHaveBeenCalledTimes(1);
   });
 

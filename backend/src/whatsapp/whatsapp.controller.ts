@@ -49,7 +49,7 @@ export class WhatsappController {
       // Ley 1581: en los registros va el id interno del cliente, nunca su número.
       this.logger.log(`Mensaje ${msg.waId}: ${JSON.stringify(result)}`);
       if (result.requestId) {
-        await this.requests.notifyChanged(result.requestId, result.newRequest).catch((e) => this.logger.error(e));
+        await this.requests.notifyMessage(result.requestId, result.newRequest).catch((e) => this.logger.error(e));
       }
       if (result.newRequest && result.clientId) {
         void this.service.acknowledge(msg.from, result.clientId, result.requestId, msg.phoneNumberId);

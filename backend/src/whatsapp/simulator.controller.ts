@@ -39,6 +39,6 @@ export class SimulatorController {
       sentAt: new Date(),
       raw: { simulated: true, ...body },
     });
-    return this.requests.notifyChanged(result.requestId!, result.newRequest);
+    return this.requests.notifyMessage(result.requestId!, result.newRequest);
   }
 }
