@@ -24,6 +24,10 @@ type Tx = Prisma.TransactionClient;
 
 const isDuplicate = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
+/** Otro mensaje simultáneo registró primero al cliente: no es un reintento de Meta. */
+const isClientRace = (e: unknown) =>
+  isDuplicate(e) && ((e as Prisma.PrismaClientKnownRequestError).meta?.target as string[] | undefined)?.includes('phone');
+
 @Injectable()
 export class WhatsappService {
   private readonly logger = new Logger(WhatsappService.name);
@@ -35,10 +39,30 @@ export class WhatsappService {
     private readonly lines: WhatsappLines,
   ) {}
 
+  /** Si dos mensajes de un cliente nuevo llegan a la vez, el que pierde se repite: ya encuentra al cliente. */
+  private async transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(fn);
+    } catch (e) {
+      if (isClientRace(e)) return this.prisma.$transaction(fn);
+      throw e;
+    }
+  }
+
+  /**
+   * Servicio abierto del cliente: mientras lo tenga, todo lo que escriba sigue en ese chat.
+   * Uno olvidado, sin mensajes ni cambios en `REQUEST_INACTIVITY_HOURS`, no cuenta: si absorbiera
+   * el pedido de otro día, los conductores no se enterarían.
+   */
   private openRequest(tx: Tx, clientId: string) {
-    const windowMin = Number(this.config.get('REQUEST_WINDOW_MINUTES', 30));
+    const hours = Number(this.config.get('REQUEST_INACTIVITY_HOURS', 12));
+    const since = { gte: new Date(Date.now() - hours * 3_600_000) };
     return tx.serviceRequest.findFirst({
-      where: { clientId, status: { in: OPEN_STATUSES }, createdAt: { gte: new Date(Date.now() - windowMin * 60_000) } },
+      where: {
+        clientId,
+        status: { in: OPEN_STATUSES },
+        OR: [{ updatedAt: since }, { messages: { some: { receivedAt: since } } }, { outbound: { some: { sentAt: since } } }],
+      },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -51,7 +75,7 @@ export class WhatsappService {
     msg: ParsedMessage,
   ): Promise<{ duplicate: boolean; newRequest: boolean; requestId?: string; clientId?: string }> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transaction(async (tx) => {
         const client = await tx.client.upsert({
           where: { phone: msg.from },
           create: { phone: msg.from, profileName: msg.profileName },
@@ -106,7 +130,7 @@ export class WhatsappService {
    */
   async handleEcho(echo: ParsedEcho): Promise<{ duplicate: boolean; requestId?: string }> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transaction(async (tx) => {
         const client = await tx.client.upsert({ where: { phone: echo.to }, create: { phone: echo.to }, update: {} });
         const request = await this.openRequest(tx, client.id);
         if (request && !request.answeredFromPhoneAt) {

@@ -47,7 +47,8 @@ Flujo de una solicitud:
 2. `webhook-parser.ts` convierte el payload de Meta en mensajes, ecos (respuestas enviadas a mano
    desde el celular, *coexistencia*) y estados de entrega.
 3. `whatsapp.service.ts` guarda todo en una transacción. Reutiliza la solicitud abierta del
-   cliente dentro de `REQUEST_WINDOW_MINUTES` (30) en vez de crear una nueva.
+   cliente en vez de crear una nueva, salvo que lleve `REQUEST_INACTIVITY_HOURS` (12) sin
+   mensajes ni cambios.
 4. `requests.service.ts` recalcula el resumen y lo emite por `realtime.gateway.ts`.
 
 Puntos que conviene conocer antes de tocar nada:
@@ -66,7 +67,7 @@ Puntos que conviene conocer antes de tocar nada:
   tumba la operación.
 - **Varias líneas de WhatsApp**: `WHATSAPP_LINES` (`id:nombre,id:nombre`, la primera es la principal) se lee en
   `whatsapp-lines.ts`. `phoneNumberId` se guarda en la solicitud y en cada mensaje; se responde por la línea
-  de la solicitud. Un cliente que escribe a dos líneas dentro de la ventana sigue en una sola solicitud. Lo que
+  de la solicitud. Un cliente que escribe a dos líneas con un servicio abierto sigue en una sola solicitud. Lo que
   llega a una línea sin configurar se descarta con un error en el registro.
 - **Ley 1581 (datos personales)**: en los logs va el id interno, nunca el celular. Todo texto de
   error que pueda traer un número pasa por `maskPhones` (`src/common/redact.ts`).
@@ -86,7 +87,7 @@ Puntos que conviene conocer antes de tocar nada:
 `DATABASE_URL`, `PORT`, `JWT_SECRET`, `ADMIN_PHONE`, `ADMIN_PIN`, `ADMIN_NAME` (la cuenta de la
 administradora se crea sola al arrancar si no existe), `WHATSAPP_VERIFY_TOKEN`,
 `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_LINES` (o `WHATSAPP_PHONE_NUMBER_ID` con un solo número), `WHATSAPP_WABA_ID`,
-`WHATSAPP_GRAPH_VERSION`, `REQUEST_WINDOW_MINUTES`, `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`, `AUTO_REPLY_TEXT`, `ENABLE_SIMULATOR`.
+`WHATSAPP_GRAPH_VERSION`, `REQUEST_INACTIVITY_HOURS`, `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`, `AUTO_REPLY_TEXT`, `ENABLE_SIMULATOR`.
 
 ## Alcance
 

@@ -91,4 +91,73 @@ describe('Webhook de WhatsApp (e2e)', () => {
     const out = await prisma.outboundMessage.findUniqueOrThrow({ where: { waId: 'wamid.out.1' } });
     expect(out.deliveryStatus).toBe('LEIDO');
   });
+
+  describe('un solo servicio por cliente', () => {
+    let n = 0;
+    const write = (from: string) => post({ id: `wamid.S${++n}`, from, type: 'text', text: { body: 'Hola' } }).expect(200);
+    const requestsOf = (from: string) =>
+      prisma.serviceRequest.findMany({ where: { client: { phone: from } }, include: { messages: true }, orderBy: { createdAt: 'asc' } });
+    /** Corre hacia atrás todas las horas de la solicitud, como si hubiera pasado ese tiempo. */
+    const age = async (id: string, hours: number) => {
+      const at = new Date(Date.now() - hours * 3_600_000);
+      await prisma.inboundMessage.updateMany({ where: { requestId: id }, data: { receivedAt: at } });
+      await prisma.outboundMessage.updateMany({ where: { requestId: id }, data: { sentAt: at } });
+      await prisma.serviceRequest.update({ where: { id }, data: { createdAt: at, updatedAt: at } });
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 50)); // el acuse automático se guarda aparte
+
+    it.each(['PUBLICADA', 'ASIGNADA', 'EN_CURSO'] as const)('con el servicio %s, un mensaje horas después sigue en el mismo chat', async (status) => {
+      const from = `57300111000${['PUBLICADA', 'ASIGNADA', 'EN_CURSO'].indexOf(status)}`;
+      await write(from);
+      await settle();
+      const [first] = await requestsOf(from);
+      await prisma.serviceRequest.update({ where: { id: first.id }, data: { status } });
+      await age(first.id, 3);
+      const before = sent.length;
+      await write(from);
+      await settle();
+      const all = await requestsOf(from);
+      expect(all).toHaveLength(1);
+      expect(all[0].messages).toHaveLength(2);
+      expect(sent).toHaveLength(before); // tampoco repite el acuse
+    });
+
+    it('cada mensaje renueva el plazo aunque la solicitud sea vieja', async () => {
+      const from = '573001110010';
+      await write(from);
+      await settle();
+      const [first] = await requestsOf(from);
+      await age(first.id, 20);
+      await prisma.inboundMessage.updateMany({ where: { requestId: first.id }, data: { receivedAt: new Date(Date.now() - 3_600_000) } });
+      await write(from);
+      expect(await requestsOf(from)).toHaveLength(1);
+    });
+
+    it.each(['FINALIZADA', 'CANCELADA'] as const)('con el servicio %s, el mensaje abre otro', async (status) => {
+      const from = status === 'FINALIZADA' ? '573001110020' : '573001110021';
+      await write(from);
+      const [first] = await requestsOf(from);
+      await prisma.serviceRequest.update({ where: { id: first.id }, data: { status } });
+      await write(from);
+      expect(await requestsOf(from)).toHaveLength(2);
+    });
+
+    it('un servicio olvidado desde otro día no absorbe el pedido nuevo', async () => {
+      const from = '573001110030';
+      await write(from);
+      await settle();
+      const [first] = await requestsOf(from);
+      await age(first.id, 13);
+      await write(from);
+      expect(await requestsOf(from)).toHaveLength(2);
+    });
+
+    it('varios mensajes a la vez de un cliente nuevo crean un solo servicio', async () => {
+      const from = '573001110040';
+      await Promise.all([write(from), write(from), write(from), write(from)]);
+      const all = await requestsOf(from);
+      expect(all).toHaveLength(1);
+      expect(all[0].messages).toHaveLength(4);
+    });
+  });
 });
