@@ -73,6 +73,13 @@ class _AdminHomeState extends State<_AdminHome> {
       },
       onSessionClosed: widget.session.closed,
     )..start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final s = widget.session;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bienvenido administrador ${s.name ?? ''} · ${s.phone ?? ''}'.trim())),
+      );
+    });
   }
 
   @override

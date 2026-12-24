@@ -14,6 +14,7 @@ class Session extends ChangeNotifier {
       api.token = token;
       userId = _prefs.getString('userId');
       name = _prefs.getString('name');
+      phone = _prefs.getString('phone');
       role = _prefs.getString('role') == 'ADMIN' ? UserRole.admin : UserRole.conductor;
     }
   }
@@ -22,6 +23,7 @@ class Session extends ChangeNotifier {
   final SharedPreferences _prefs;
   String? userId;
   String? name;
+  String? phone;
   UserRole? role;
 
   /// Por qué se cerró la sesión, para mostrarlo en la pantalla de inicio.
@@ -36,10 +38,12 @@ class Session extends ChangeNotifier {
     notice = null;
     userId = user['id'] as String?;
     name = user['name'] as String?;
+    this.phone = phone.replaceAll(RegExp(r'\D'), '');
     role = user['role'] == 'ADMIN' ? UserRole.admin : UserRole.conductor;
     await _prefs.setString('token', api.token!);
     await _prefs.setString('userId', userId ?? '');
     await _prefs.setString('name', name ?? '');
+    await _prefs.setString('phone', this.phone ?? '');
     await _prefs.setString('role', user['role'] as String);
     notifyListeners();
   }
@@ -55,10 +59,12 @@ class Session extends ChangeNotifier {
     api.token = null;
     userId = null;
     name = null;
+    phone = null;
     role = null;
     await _prefs.remove('token');
     await _prefs.remove('userId');
     await _prefs.remove('name');
+    await _prefs.remove('phone');
     await _prefs.remove('role');
     notifyListeners();
   }

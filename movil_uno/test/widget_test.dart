@@ -66,6 +66,7 @@ void main() {
     await tester.tap(find.byKey(const Key('login')));
     await tester.pumpAndSettle();
     expect(find.text('Solicitudes (1)'), findsOneWidget);
+    expect(find.text('Bienvenido administrador Marta · 3001112222'), findsOneWidget);
     expect(find.text('Ana'), findsOneWidget);
     expect(find.text('Al barrio Bolívar'), findsOneWidget);
     expect(prefs.getString('token'), 't');
