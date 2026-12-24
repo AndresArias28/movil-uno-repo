@@ -64,6 +64,8 @@ class InboxController extends ChangeNotifier {
     return list;
   }
 
+  ServiceRequest? byId(String id) => _byId[id];
+
   int get newCount => requests.where((r) => isPending(r.status)).length;
 
   void start() {
