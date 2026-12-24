@@ -11,8 +11,9 @@ La fase 4 (módulo de clientes e historial) **no se implementa**.
    mensajes de los clientes entran al sistema en tiempo real.
 2. **Registro automático del cliente** por su número y su nombre de perfil de WhatsApp, sin
    digitación.
-3. **Apertura automática de la solicitud.** Los mensajes sucesivos del mismo cliente dentro de
-   la ventana configurada (`REQUEST_WINDOW_MINUTES`, 30 min) se agrupan en la misma solicitud.
+3. **Apertura automática de la solicitud.** Mientras el cliente tenga una solicitud
+   abierta, todos sus mensajes siguen en ella. Se abre otra si la anterior ya se finalizó o canceló,
+   o si lleva `REQUEST_INACTIVITY_HOURS` (12 h) sin mensajes ni cambios.
 4. **Ubicación.** Si el cliente comparte su ubicación, quedan guardadas latitud, longitud y
    dirección en la solicitud.
 5. **Acuse de recibo automático** al cliente, con texto configurable (`AUTO_REPLY_TEXT`).

@@ -127,7 +127,7 @@ Los dos números van en la **misma cuenta de WhatsApp Business** (WABA) y en la 
 Cómo se comporta:
 
 - El acuse, las respuestas de la administradora y la confirmación del conductor salen por la línea a la que escribió el cliente. La bandeja y el detalle muestran el nombre de la línea cuando hay más de una.
-- Si un cliente escribe a los dos números dentro de `REQUEST_WINDOW_MINUTES`, sigue siendo **una sola solicitud**, para no despachar dos carros. Se le responde por el último número que usó.
+- Si un cliente escribe a los dos números mientras tiene un servicio abierto, sigue siendo **una sola solicitud**, para no despachar dos carros. Se le responde por el último número que usó.
 - Las solicitudes anteriores a este cambio no tienen línea guardada y se responden por la principal.
 - Lo que llegue a un número que no está en `WHATSAPP_LINES` **se descarta** y queda un error en `docker compose logs api` con su Phone number ID. Agrega el número al `.env` antes de publicarlo a los clientes.
 - Si quitas una línea de `WHATSAPP_LINES`, las solicitudes abiertas que llegaron por ella intentan responder por el mismo número, nunca por otro.
