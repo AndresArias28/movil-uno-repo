@@ -84,6 +84,42 @@ void main() {
     expect(find.text('Ana'), findsNothing);
   });
 
+  testWidgets('la lista muestra cuántos conductores se reportaron en cada solicitud sin asignar', (tester) async {
+    SharedPreferences.setMockInitialValues({'token': 't', 'userId': 'u', 'name': 'Marta', 'role': 'ADMIN'});
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic> reported(int count, {String status = 'PUBLICADA'}) => {
+          ...request('1', 'Ana', status: status),
+          'interested': [
+            for (var i = 0; i < count; i++)
+              {'id': 'd$i', 'name': 'Conductor $i', 'phone': '57300000000$i', 'at': DateTime.now().toUtc().toIso8601String()},
+          ],
+        };
+    final mock = MockClient((req) async => http.Response(jsonEncode([reported(0)]), 200));
+    final conn = FakeConnection();
+    await tester.pumpWidget(UnoMovilApp(session: Session(ApiClient('http://api', client: mock), prefs), connect: (_) => conn));
+    await tester.pumpAndSettle();
+    expect(find.text('Sin reportes'), findsOneWidget);
+
+    conn.emit('request.updated', reported(1));
+    await tester.pump();
+    expect(find.text('1 conductor reportado'), findsOneWidget);
+    expect(find.text('Sin reportes'), findsNothing);
+
+    conn.emit('request.updated', reported(3));
+    await tester.pump();
+    expect(find.text('3 conductores reportados'), findsOneWidget);
+
+    conn.emit('request.updated', reported(2)); // uno se retiró
+    await tester.pump();
+    expect(find.text('2 conductores reportados'), findsOneWidget);
+
+    conn.emit('request.updated', reported(2, status: 'ASIGNADA'));
+    await tester.pump();
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.textContaining('reportado'), findsNothing);
+    expect(find.text('Sin reportes'), findsNothing);
+  });
+
   testWidgets('un administrador crea a otro desde el menú y ve el error si el celular ya existe', (tester) async {
     SharedPreferences.setMockInitialValues({'token': 't', 'userId': 'u', 'name': 'Santiago', 'role': 'ADMIN'});
     final prefs = await SharedPreferences.getInstance();

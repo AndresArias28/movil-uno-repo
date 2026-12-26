@@ -151,6 +151,39 @@ class _RequestTile extends StatelessWidget {
             '${statusLabel(r.status)} · ${timeAgo(r.createdAt)}${r.line == null ? '' : ' · ${r.line}'}${r.answeredFromPhone ? ' · respondida desde el celular' : ''}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          if (isPending(r.status)) _InterestedCount(count: r.interested.length),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cuántos conductores se reportaron para una solicitud que sigue sin asignar.
+class _InterestedCount extends StatelessWidget {
+  const _InterestedCount({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodySmall;
+    if (count == 0) {
+      return Padding(padding: const EdgeInsets.only(top: 4), child: Text('Sin reportes', style: style));
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: Colors.green.shade800, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.local_taxi, size: 14, color: Colors.white),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              count == 1 ? '1 conductor reportado' : '$count conductores reportados',
+              style: style?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );
