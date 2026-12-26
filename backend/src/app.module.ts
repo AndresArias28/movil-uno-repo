@@ -8,6 +8,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { RequestsModule } from './requests/requests.module';
 import { UsersModule } from './users/users.module';
 import { PaymentsModule } from './payments/payments.module';
+import { PrivacyModule } from './privacy/privacy.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { PaymentsModule } from './payments/payments.module';
     WhatsappModule,
     UsersModule,
     PaymentsModule,
+    PrivacyModule,
   ],
   controllers: [HealthController],
 })

@@ -16,7 +16,7 @@ export class PaymentsController {
   @Post(':id/payments')
   async create(@Param('id', ParseUUIDPipe) id: string, @Body() body: { period?: string; amount?: number; note?: string }) {
     const driver = await this.prisma.user.findUnique({ where: { id } });
-    if (!driver || driver.role !== 'CONDUCTOR') throw new NotFoundException('Ese conductor no existe');
+    if (!driver || driver.role !== 'CONDUCTOR' || driver.deletedAt) throw new NotFoundException('Ese conductor no existe');
     const period = body?.period ?? '';
     if (!PERIOD.test(period) || period < month(driver.createdAt) || period > month(new Date())) {
       throw new BadRequestException('Mes inválido: use AAAA-MM, desde que el conductor entró y no en el futuro');

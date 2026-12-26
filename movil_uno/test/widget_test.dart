@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:movil_uno/api/api_client.dart';
 import 'package:movil_uno/main.dart';
+import 'package:movil_uno/screens/drivers_screen.dart';
 import 'package:movil_uno/screens/request_detail_screen.dart';
 import 'package:movil_uno/state/inbox_controller.dart';
 import 'package:movil_uno/state/session.dart';
@@ -421,5 +422,83 @@ void main() {
     expect(find.text('Administradores'), findsNothing);
     expect(find.byKey(const Key('login')), findsOneWidget);
     expect(find.textContaining('Tu sesión se cerró'), findsOneWidget);
+  });
+
+  testWidgets('la administradora busca a un cliente por su celular y elimina sus datos', (tester) async {
+    SharedPreferences.setMockInitialValues({'token': 't', 'userId': 'u', 'name': 'Marta', 'role': 'ADMIN'});
+    final prefs = await SharedPreferences.getInstance();
+    var open = true; // el primer intento choca con una solicitud abierta
+    final deleted = <String>[];
+    final mock = MockClient((req) async {
+      http.Response json(Object body, int status) =>
+          http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
+      if (req.url.path == '/requests') return json([], 200);
+      if (req.url.path == '/clients/search') {
+        expect(jsonDecode(req.body), {'phone': '3007770002'});
+        return json({'id': 'c1', 'name': 'Carmen', 'totalRequests': 4}, 200);
+      }
+      expect(req.method, 'DELETE');
+      if (open) return json({'message': 'El cliente tiene una solicitud abierta.'}, 409);
+      deleted.add(req.url.path);
+      return json({'ok': true}, 200);
+    });
+    await tester.pumpWidget(UnoMovilApp(session: Session(ApiClient('http://api', client: mock), prefs), connect: (_) => FakeConnection()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar datos de un cliente'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '300 777 0002');
+    await tester.tap(find.text('Buscar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Carmen'), findsOneWidget);
+
+    Future<void> delete(String answer) async {
+      await tester.tap(find.text('Eliminar datos'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(answer));
+      await tester.pumpAndSettle();
+    }
+
+    await delete('Sí, eliminar');
+    expect(find.text('El cliente tiene una solicitud abierta.'), findsOneWidget);
+    open = false;
+    await delete('No');
+    expect(deleted, isEmpty);
+    await delete('Sí, eliminar');
+    expect(deleted, ['/clients/c1']);
+    expect(find.text('Datos eliminados.'), findsOneWidget);
+    expect(find.text('Carmen'), findsNothing);
+  });
+
+  testWidgets('elimina los datos de un conductor desde su ficha', (tester) async {
+    var exists = true;
+    final mock = MockClient((req) async {
+      if (req.method == 'DELETE') {
+        expect(req.url.path, '/drivers/d1');
+        exists = false;
+        return http.Response('{"ok":true}', 200);
+      }
+      return http.Response(
+        jsonEncode([
+          if (exists) {'id': 'd1', 'name': 'Pedro', 'phone': '3005556666', 'active': true, 'debt': {'overdue': false, 'months': <String>[], 'amount': 0}},
+        ]),
+        200,
+      );
+    });
+    await tester.binding.setSurfaceSize(const Size(360, 420));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: DriversScreen(api: ApiClient('http://api', client: mock))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.edit));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Eliminar sus datos')); // celular pequeño: la ficha se desplaza
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar sus datos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sí, eliminar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pedro'), findsNothing);
+    expect(find.text('Todavía no hay conductores.'), findsOneWidget);
   });
 }

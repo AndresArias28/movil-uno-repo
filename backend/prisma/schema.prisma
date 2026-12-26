@@ -137,6 +137,8 @@ model User {
   monthlyFee Int?     // pesos colombianos
   dueDay     Int?     // día del mes en que vence la mensualidad (1-28)
   available  Boolean  @default(false)
+  /// Se eliminaron sus datos personales: la fila queda solo para los servicios y pagos que dependen de ella.
+  deletedAt  DateTime?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   interests  RequestInterest[]

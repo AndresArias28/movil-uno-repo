@@ -142,6 +142,17 @@ class ApiClient {
   Future<Admin> saveAdmin({String? id, required Map<String, dynamic> data}) async =>
       Admin.fromJson(await _send(id == null ? 'POST' : 'PATCH', id == null ? '/admins' : '/admins/$id', data) as Map<String, dynamic>);
 
+  // --- Eliminación de datos personales (Ley 1581) ---
+
+  Future<({String id, String? name, int totalRequests})> findClient(String phone) async {
+    final data = await _send('POST', '/clients/search', {'phone': phone}) as Map<String, dynamic>;
+    return (id: data['id'] as String, name: data['name'] as String?, totalRequests: data['totalRequests'] as int);
+  }
+
+  Future<void> deleteClient(String id) => _send('DELETE', '/clients/$id');
+  Future<void> deleteDriver(String id) => _send('DELETE', '/drivers/$id');
+  Future<void> deleteAdmin(String id) => _send('DELETE', '/admins/$id');
+
   Future<void> simulateMessage({String? phone, String? name, String? text, double? latitude, double? longitude}) =>
       _send('POST', '/dev/simulate-message', {
         if (phone != null && phone.isNotEmpty) 'phone': phone,

@@ -76,6 +76,9 @@ Puntos que conviene conocer antes de tocar nada:
   `DriverPayment`. No hay tarea programada ni campo que desincronizar.
 - **Historial de estados**: todo cambio de `ServiceRequest.status` agrega una fila a `RequestStatusChange`
   en la misma transacción, con el responsable (`userId`; vacío = el cliente por WhatsApp).
+- **Eliminación de datos**: `src/privacy/`. El cliente se borra con todo lo suyo; el conductor o administrador se vacía
+  (`User.deletedAt`) porque de su fila dependen servicios y pagos. Un campo o tabla nueva con datos personales debe
+  sumarse ahí, y todo listado de usuarios filtra `deletedAt: null`.
 - **Autorización**: `AuthGuard` + `@Roles(...)` se aplican por controlador (`APP_GUARD` no está
   global); un controlador nuevo necesita su `@UseGuards(AuthGuard)`. El webhook y `/health` son
   públicos a propósito.

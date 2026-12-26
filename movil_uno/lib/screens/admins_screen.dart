@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
 import '../models/admin.dart';
+import 'delete_data.dart';
 
 /// Cuentas de administrador: ver, crear, cambiar el nombre o el PIN y desactivar.
 class AdminsScreen extends StatefulWidget {
@@ -116,12 +117,28 @@ class _AdminFormState extends State<_AdminForm> {
     }
   }
 
+  Future<void> _delete() async {
+    final ok = await confirmDeleteData(
+      context,
+      who: widget.admin!.name,
+      detail: 'Se borran su nombre y su celular, y ya no podrá entrar.',
+    );
+    if (!ok || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await widget.api.deleteAdmin(widget.admin!.id);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (mounted) setState(() { _error = e.message; _busy = false; });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isNew = widget.admin == null;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(isNew ? 'Nuevo administrador' : 'Editar administrador', style: Theme.of(context).textTheme.titleLarge),
         if (isNew) const Text('Podrá ver y asignar solicitudes, y manejar conductores, pagos y otros administradores.'),
         TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nombre')),
@@ -146,7 +163,13 @@ class _AdminFormState extends State<_AdminForm> {
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 8),
         FilledButton(onPressed: _busy ? null : _save, child: const Text('Guardar')),
-      ]),
+        if (!isNew && !widget.isMe)
+          TextButton(
+            onPressed: _busy ? null : _delete,
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            child: const Text('Eliminar sus datos'),
+          ),
+      ])),
     );
   }
 }
