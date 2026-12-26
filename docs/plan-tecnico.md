@@ -69,7 +69,7 @@ src/payments/  fase 3: registro de pagos
 | POST | `/requests/:id/reply` | admin | Responderle al cliente por WhatsApp |
 | POST | `/requests/:id/assign` | admin | **Asignar a un conductor interesado** |
 | PATCH | `/requests/:id/status` | admin | Cambiar estado / cancelar |
-| GET | `/requests/open` | conductor | Solicitudes publicadas y sin asignar |
+| GET | `/requests/open` | conductor | Solicitudes publicadas y sin asignar, sin el nombre ni el celular del cliente |
 | POST | `/requests/:id/interest` | conductor | Reportarse interesado |
 | DELETE | `/requests/:id/interest` | conductor | Retirar el interés |
 | GET | `/requests/mine` | conductor | Su viaje asignado |

@@ -60,7 +60,8 @@ Puntos que conviene conocer antes de tocar nada:
   `request.updated`, `request.published`, `request.assigned`, `request.taken`,
   `request.cancelled`. El token va en `handshake.auth.token`. El cliente Flutter
   (`inbox_controller.dart`) vuelve a pedir la lista completa al reconectar, así que los eventos
-  pueden perderse sin romper nada.
+  pueden perderse sin romper nada. Todo lo que le llega a un conductor pasa por `forDriver`
+  (`requests.service.ts`): el nombre y el celular del cliente solo los recibe el conductor asignado.
 - **Mensajería desacoplada**: la lógica solo conoce `MessagingProvider` (`MESSAGING_PROVIDER`);
   `WhatsappCloudProvider` es la implementación de Meta y devuelve `null` si no está configurada,
   de modo que todo funciona en local sin credenciales. Enviar nunca lanza: WhatsApp caído no

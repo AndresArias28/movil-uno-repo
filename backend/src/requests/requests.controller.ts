@@ -26,8 +26,8 @@ export class RequestsController {
   /** Viajes publicados que el conductor puede tomar. */
   @Get('open')
   @Roles('CONDUCTOR')
-  open() {
-    return this.requests.listForDriver();
+  open(@Req() req: { user: AuthUser }) {
+    return this.requests.listForDriver(req.user.sub);
   }
 
   @Get(':id')
