@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -148,6 +149,110 @@ void main() {
     });
   }
 
+  group('chat abierto', () {
+    late InboxController inbox;
+    late FakeConnection conn;
+    late List<Map<String, Object?>> conversation;
+    late List<Completer<void>> pending; // vacía: el servidor responde de inmediato
+    var hold = false;
+    String? address;
+
+    Map<String, Object?> message(String text) =>
+        {'id': text, 'direction': 'IN', 'type': 'text', 'text': text, 'at': DateTime.now().toUtc().toIso8601String()};
+
+    Future<void> open(WidgetTester tester, List<String> texts) async {
+      conversation = texts.map(message).toList();
+      pending = [];
+      hold = false;
+      address = null;
+      conn = FakeConnection();
+      http.Response json(Object body) =>
+          http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+      final mock = MockClient((req) async {
+        final summary = {...request('1', 'Ana'), 'address': address};
+        if (req.url.path == '/requests') return json([summary]);
+        final res = json({...summary, 'conversation': conversation});
+        if (hold) {
+          final gate = Completer<void>();
+          pending.add(gate);
+          await gate.future;
+        }
+        return res;
+      });
+      inbox = InboxController(ApiClient('http://api', client: mock), conn)..start();
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(MaterialApp(home: RequestDetailScreen(inbox: inbox, requestId: '1')));
+      await tester.pumpAndSettle();
+    }
+
+    void arrives(String text) {
+      conversation = [...conversation, message(text)];
+      conn.emit('request.updated', {...request('1', 'Ana', text: text), 'address': address});
+    }
+
+    // Detiene el reloj de la bandeja antes de que termine la prueba.
+    Future<void> close(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      inbox.dispose();
+    }
+
+    testWidgets('muestra el mensaje nuevo sin salir y no borra lo que se está escribiendo', (tester) async {
+      await open(tester, ['Un carro']);
+      await tester.enterText(find.widgetWithText(TextField, 'Dirección del servicio'), 'Calle 5');
+      await tester.enterText(find.widgetWithText(TextField, 'Escribirle al cliente'), 'Ya va');
+
+      address = 'Parque Caldas';
+      arrives('Estoy en la esquina');
+      await tester.pumpAndSettle();
+      expect(find.text('Estoy en la esquina'), findsOneWidget);
+      expect(find.text('Calle 5'), findsOneWidget);
+      expect(find.text('Ya va'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('al volver la conexión trae lo que llegó mientras tanto', (tester) async {
+      await open(tester, ['Un carro']);
+      conn.emit('disconnect', null);
+      conversation = [...conversation, message('¿Ya viene?')];
+      conn.emit('connect', null);
+      await tester.pumpAndSettle();
+      expect(find.text('¿Ya viene?'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('una respuesta atrasada no borra el mensaje más reciente', (tester) async {
+      await open(tester, ['Un carro']);
+      hold = true;
+      arrives('Uno');
+      await tester.pump();
+      arrives('Dos');
+      await tester.pump();
+      expect(pending, hasLength(2));
+      pending[1].complete();
+      await tester.pumpAndSettle();
+      pending[0].complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Dos'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('si está al final de la conversación, sigue al mensaje nuevo', (tester) async {
+      await open(tester, [for (var i = 0; i < 30; i++) 'Mensaje $i']);
+      for (var i = 0; i < 3; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -5000));
+        await tester.pumpAndSettle();
+      }
+      final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      expect(position.extentAfter, 0);
+      arrives('El último');
+      await tester.pumpAndSettle();
+      expect(position.extentAfter, 0);
+      expect(find.text('El último').hitTestable(), findsOneWidget);
+      await close(tester);
+    });
+  });
+
   group('notas de voz y fotos', () {
     final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
     late List<String> calls; // lo que la app le pide al reproductor de Android
@@ -192,7 +297,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(400, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(MaterialApp(
-        home: RequestDetailScreen(api: ApiClient('http://api', client: mock), requestId: '1', onChanged: (_) {}),
+        home: RequestDetailScreen(inbox: InboxController(ApiClient('http://api', client: mock), FakeConnection()), requestId: '1'),
       ));
       await tester.pumpAndSettle();
     }

@@ -5,27 +5,33 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
 import '../models/service_request.dart';
+import '../state/inbox_controller.dart';
 import '../state/voice_player.dart';
 import 'photo_screen.dart';
 import 'time_ago.dart';
 
 class RequestDetailScreen extends StatefulWidget {
-  const RequestDetailScreen({super.key, required this.api, required this.requestId, required this.onChanged});
-  final ApiClient api;
+  const RequestDetailScreen({super.key, required this.inbox, required this.requestId});
+  final InboxController inbox;
   final String requestId;
-  final void Function(ServiceRequest) onChanged;
 
   @override
   State<RequestDetailScreen> createState() => _RequestDetailScreenState();
 }
 
 class _RequestDetailScreenState extends State<RequestDetailScreen> {
+  ApiClient get _api => widget.inbox.api;
+
+  /// La solicitud como estaba en la bandeja en la última carga: si cambia, hay algo nuevo que mostrar.
+  ServiceRequest? _seen;
+  int _loads = 0;
   ServiceRequest? _request;
   List<ConversationItem> _conversation = [];
   String? _error;
   bool _busy = false;
   final _address = TextEditingController();
   final _replyText = TextEditingController();
+  final _scroll = ScrollController();
   late final _voice = VoicePlayer(_media);
 
   /// Archivos ya descargados, solo en memoria: se olvidan al salir de la pantalla.
@@ -34,17 +40,29 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _seen = widget.inbox.byId(widget.requestId);
+    widget.inbox.addListener(_onInboxChanged);
+    _load();
+  }
+
+  /// Llegó un mensaje, cambió la solicitud o volvió la conexión.
+  void _onInboxChanged() {
+    final current = widget.inbox.byId(widget.requestId);
+    if (identical(current, _seen)) return;
+    _seen = current;
     _load();
   }
 
   @override
   void dispose() {
+    widget.inbox.removeListener(_onInboxChanged);
     _voice.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   Future<Uint8List> _media(String messageId) async =>
-      _files[messageId] ??= await widget.api.media(widget.requestId, messageId);
+      _files[messageId] ??= await _api.media(widget.requestId, messageId);
 
   Future<void> _playVoice(String messageId) async {
     try {
@@ -58,24 +76,38 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PhotoScreen(load: () => _media(messageId))));
 
   Future<void> _load() async {
+    final load = ++_loads;
+    // Con mala señal las respuestas pueden llegar en desorden: solo cuenta la última pedida.
+    bool stale() => !mounted || load != _loads;
     try {
-      final (r, conv) = await widget.api.requestDetail(widget.requestId);
+      final (r, conv) = await _api.requestDetail(widget.requestId);
+      if (stale()) return;
+      final follow = conv.length > _conversation.length && _scroll.hasClients && _scroll.position.extentAfter < 80;
       setState(() {
+        // Si la está corrigiendo, no se le borra lo que lleva escrito.
+        if (_address.text == (_request?.address ?? '')) _address.text = r.address ?? '';
         _request = r;
         _conversation = conv;
-        _address.text = r.address ?? '';
         _error = null;
       });
+      if (follow) WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToEnd());
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (!stale()) setState(() => _error = e.message);
     }
+  }
+
+  void _scrollToEnd() {
+    if (!mounted || !_scroll.hasClients || _scroll.position.extentAfter == 0) return;
+    // La lista estima el alto de lo que aún no dibuja: se repite hasta llegar de verdad al final.
+    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToEnd());
   }
 
   Future<void> _save({bool cancel = false}) async {
     setState(() => _busy = true);
     try {
-      final r = await widget.api.updateRequest(widget.requestId, address: _address.text, cancel: cancel);
-      widget.onChanged(r);
+      final r = await _api.updateRequest(widget.requestId, address: _address.text, cancel: cancel);
+      widget.inbox.upsert(r);
       if (!mounted) return;
       if (cancel) {
         Navigator.of(context).pop();
@@ -106,8 +138,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     if (ok != true) return;
     setState(() => _busy = true);
     try {
-      final r = await widget.api.assignRequest(widget.requestId, driver.id);
-      widget.onChanged(r);
+      final r = await _api.assignRequest(widget.requestId, driver.id);
+      widget.inbox.upsert(r);
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Servicio asignado a ${driver.name}')));
@@ -124,8 +156,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     if (text.isEmpty) return;
     setState(() => _busy = true);
     try {
-      final r = await widget.api.replyToClient(widget.requestId, text);
-      widget.onChanged(r);
+      final r = await _api.replyToClient(widget.requestId, text);
+      widget.inbox.upsert(r);
       _replyText.clear();
       await _load();
     } on ApiException catch (e) {
@@ -162,6 +194,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       body: r == null
           ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
           : ListView(
+              controller: _scroll,
               padding: const EdgeInsets.all(16),
               children: [
                 Card(

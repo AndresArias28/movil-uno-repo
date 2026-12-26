@@ -78,7 +78,7 @@ class InboxScreen extends StatelessWidget {
                           itemBuilder: (context, i) => _RequestTile(
                             request: items[i],
                             onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => RequestDetailScreen(api: inbox.api, requestId: items[i].id, onChanged: inbox.upsert),
+                              builder: (_) => RequestDetailScreen(inbox: inbox, requestId: items[i].id),
                             )),
                           ),
                         ),
