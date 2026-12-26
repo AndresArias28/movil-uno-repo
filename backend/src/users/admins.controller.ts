@@ -26,7 +26,7 @@ export class AdminsController {
 
   @Get()
   list() {
-    return this.prisma.user.findMany({ where: { role: 'ADMIN' }, select: adminFields, orderBy: { name: 'asc' } });
+    return this.prisma.user.findMany({ where: { role: 'ADMIN', deletedAt: null }, select: adminFields, orderBy: { name: 'asc' } });
   }
 
   @Post()
@@ -55,7 +55,7 @@ export class AdminsController {
   ) {
     const me = req.user.sub;
     const admin = await this.prisma.user.findUnique({ where: { id } });
-    if (!admin || admin.role !== 'ADMIN') throw new NotFoundException('Ese administrador no existe');
+    if (!admin || admin.role !== 'ADMIN' || admin.deletedAt) throw new NotFoundException('Ese administrador no existe');
     if (body?.name !== undefined && !body.name.trim()) throw new BadRequestException('Falta el nombre');
     if (body?.pin !== undefined && !validPin(body.pin)) throw new BadRequestException('El PIN debe tener entre 4 y 8 dígitos');
     if (body?.active !== undefined && typeof body.active !== 'boolean') throw new BadRequestException('Estado inválido');

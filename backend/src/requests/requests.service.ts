@@ -59,6 +59,28 @@ function toSummary(r: Summary, lines: WhatsappLines) {
 
 export type RequestSummary = ReturnType<typeof toSummary>;
 
+/**
+ * Lo que recibe un conductor. Ley 1581: el nombre y el celular del cliente solo le llegan al conductor asignado,
+ * y nadie recibe los datos de los otros conductores que se reportaron.
+ * Los campos van vacíos en vez de quitarse porque las apps ya instaladas no abren la lista sin ellos.
+ */
+function forDriver(r: RequestSummary, driverId?: string): RequestSummary {
+  const mine = !!driverId && r.assignedDriver?.id === driverId;
+  const interested = r.interested.map((d) =>
+    d.id === driverId ? d : { id: '', name: '', phone: '', plate: null, carColor: null, at: d.at },
+  );
+  if (mine) return { ...r, interested };
+  return {
+    ...r,
+    client: { id: '', phone: '', name: null, totalRequests: 0 },
+    // El cliente puede escribir un celular dentro del mensaje.
+    // shortcut: un número escrito con espacios, o un nombre, no se detectan.
+    lastMessage: r.lastMessage && { ...r.lastMessage, text: r.lastMessage.text && maskPhones(r.lastMessage.text) },
+    assignedDriver: null,
+    interested,
+  };
+}
+
 @Injectable()
 export class RequestsService {
   private readonly logger = new Logger(RequestsService.name);
@@ -185,14 +207,14 @@ export class RequestsService {
   }
 
   /** Lo que ve el conductor: publicadas y sin asignar. */
-  async listForDriver(): Promise<RequestSummary[]> {
+  async listForDriver(driverId: string): Promise<RequestSummary[]> {
     const rows = await this.prisma.serviceRequest.findMany({
       where: { status: 'PUBLICADA', assignedDriverId: null },
       include: summaryInclude,
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
-    return rows.map((r) => toSummary(r, this.lines));
+    return rows.map((r) => forDriver(toSummary(r, this.lines), driverId));
   }
 
   /** El viaje que el conductor tiene a su cargo. */
@@ -202,7 +224,7 @@ export class RequestsService {
       include: summaryInclude,
       orderBy: { assignedAt: 'desc' },
     });
-    return r ? toSummary(r, this.lines) : null;
+    return r ? forDriver(toSummary(r, this.lines), driverId) : null;
   }
 
   /** El conductor se reporta interesado en el viaje. */
@@ -258,7 +280,7 @@ export class RequestsService {
     });
 
     const summary = await this.notifyChanged(id, false);
-    this.realtime.toUser(driverId, 'request.assigned', summary);
+    this.realtime.toUser(driverId, 'request.assigned', forDriver(summary, driverId));
     for (const other of others) this.realtime.toUser(other, 'request.taken', { id });
     this.realtime.toDrivers('request.taken', { id });
     // Fuera de la transacción: si Meta falla, la asignación no se deshace.
@@ -285,7 +307,7 @@ export class RequestsService {
         data: { requestId: id, fromStatus: from, toStatus: to, userId: driverId, at: new Date() },
       });
     });
-    const summary = await this.notifyChanged(id, false);
+    const summary = forDriver(await this.notifyChanged(id, false), driverId);
     this.realtime.toUser(driverId, 'request.updated', summary);
     return summary;
   }
@@ -307,7 +329,7 @@ export class RequestsService {
   async notifyChanged(id: string, isNew: boolean) {
     const s = await this.summary(id);
     this.realtime.toAdmins(isNew ? 'request.created' : 'request.updated', s);
-    if (isNew) this.realtime.toDrivers('request.published', s);
+    if (isNew) this.realtime.toDrivers('request.published', forDriver(s));
     return s;
   }
 }

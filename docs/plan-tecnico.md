@@ -43,6 +43,10 @@ solicitud: estado anterior, estado nuevo, fecha y hora, y responsable (`userId`;
 escribir por WhatsApp). La fila se escribe en la misma transacción que el cambio, así que no puede quedar uno
 sin el otro. Las solicitudes anteriores a la migración no tienen los cambios previos: no se sabe quién los hizo.
 
+`User.deletedAt` (migración `20261226190000_eliminacion_de_datos`) marca las cuentas a las que se les eliminaron los
+datos personales (Ley 1581). No hay borrado automático por antigüedad: falta definir los plazos. Los respaldos
+hechos a mano antes de una eliminación conservan los datos y hay que borrarlos aparte.
+
 La mora **no se guarda**: `src/payments/debt.ts` la calcula con los meses transcurridos y los
 pagos registrados. Así no hay tarea programada ni estado que se desincronice.
 
@@ -69,7 +73,7 @@ src/payments/  fase 3: registro de pagos
 | POST | `/requests/:id/reply` | admin | Responderle al cliente por WhatsApp |
 | POST | `/requests/:id/assign` | admin | **Asignar a un conductor interesado** |
 | PATCH | `/requests/:id/status` | admin | Cambiar estado / cancelar |
-| GET | `/requests/open` | conductor | Solicitudes publicadas y sin asignar |
+| GET | `/requests/open` | conductor | Solicitudes publicadas y sin asignar, sin el nombre ni el celular del cliente |
 | POST | `/requests/:id/interest` | conductor | Reportarse interesado |
 | DELETE | `/requests/:id/interest` | conductor | Retirar el interés |
 | GET | `/requests/mine` | conductor | Su viaje asignado |
@@ -78,6 +82,9 @@ src/payments/  fase 3: registro de pagos
 | GET | `/admins` · POST · PATCH `/admins/:id` | admin | Cuentas de administrador: crear, cambiar nombre o PIN, desactivar |
 | GET | `/drivers/debts` | admin | **Conductores en mora**, con meses y monto |
 | POST | `/drivers/:id/payments` | admin | Registrar un pago |
+| POST | `/clients/search` | admin | Buscar un cliente por su celular. Es POST para que el número no quede en la URL |
+| DELETE | `/clients/:id` | admin | Eliminar todos los datos de un cliente. 409 si tiene una solicitud abierta |
+| DELETE | `/drivers/:id` · `/admins/:id` | admin | Eliminar los datos de la cuenta. Los servicios y pagos quedan sin nombre |
 
 **Publicación**: la solicitud nace `PUBLICADA` en el webhook (el cliente pidió el carro, los
 conductores deben verlo de inmediato). No hay endpoint de publicar: un paso manual sólo le

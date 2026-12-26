@@ -4,6 +4,7 @@ import '../models/service_request.dart';
 import '../state/inbox_controller.dart';
 import '../state/session.dart';
 import 'admins_screen.dart';
+import 'delete_data.dart';
 import 'drivers_screen.dart';
 import 'request_detail_screen.dart';
 import 'simulator_sheet.dart';
@@ -39,11 +40,15 @@ class InboxScreen extends StatelessWidget {
                       builder: (_) => AdminsScreen(api: inbox.api, currentUserId: session.userId),
                     ));
                   }
+                  if (v == 'delete') {
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => DeleteClientScreen(api: inbox.api)));
+                  }
                   if (v == 'logout') session.logout();
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'drivers', child: Text('Conductores y mensualidades')),
                   PopupMenuItem(value: 'admins', child: Text('Administradores')),
+                  PopupMenuItem(value: 'delete', child: Text('Eliminar datos de un cliente')),
                   PopupMenuItem(value: 'sim', child: Text('Simular mensaje de prueba')),
                   PopupMenuItem(value: 'logout', child: Text('Cerrar sesión')),
                 ],

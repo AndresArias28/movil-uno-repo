@@ -18,7 +18,7 @@ type DriverInput = {
 };
 
 /** Nunca sale el hash del PIN hacia la app. */
-const publicUser = ({ pinHash, sessionVersion, ...user }: User) => user;
+const publicUser = ({ pinHash, sessionVersion, deletedAt, ...user }: User) => user;
 
 export const validPhone = (phone: string) => /^\d{10}$/.test(phone);
 export const validPin = (pin: string) => /^\d{4,8}$/.test(pin);
@@ -50,7 +50,7 @@ export class UsersController {
   @Get()
   async list() {
     const drivers = await this.prisma.user.findMany({
-      where: { role: 'CONDUCTOR' },
+      where: { role: 'CONDUCTOR', deletedAt: null },
       include: { payments: { select: { period: true, amount: true } } },
       orderBy: { name: 'asc' },
     });
@@ -91,7 +91,7 @@ export class UsersController {
   @Patch(':id')
   async update(@Param('id', ParseUUIDPipe) id: string, @Body() body: DriverInput) {
     const driver = await this.prisma.user.findUnique({ where: { id } });
-    if (!driver || driver.role !== 'CONDUCTOR') throw new NotFoundException('Ese conductor no existe');
+    if (!driver || driver.role !== 'CONDUCTOR' || driver.deletedAt) throw new NotFoundException('Ese conductor no existe');
     if (body.phone !== undefined && !validPhone(body.phone)) throw new BadRequestException('El celular debe tener 10 dígitos');
     if (body.name !== undefined && !body.name.trim()) throw new BadRequestException('Falta el nombre');
     if (body.pin !== undefined && !validPin(body.pin)) throw new BadRequestException('El PIN debe tener entre 4 y 8 dígitos');

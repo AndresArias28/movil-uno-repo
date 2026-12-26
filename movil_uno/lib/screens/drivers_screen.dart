@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../api/api_client.dart';
 import '../models/driver.dart';
+import 'delete_data.dart';
 
 final _money = NumberFormat.currency(locale: 'es_CO', symbol: r'$', decimalDigits: 0);
 
@@ -153,11 +154,27 @@ class _DriverFormState extends State<_DriverForm> {
     }
   }
 
+  Future<void> _delete() async {
+    final ok = await confirmDeleteData(
+      context,
+      who: widget.driver!.name,
+      detail: 'Se borran su nombre, celular, placa y color, y ya no podrá entrar. Los viajes y los pagos registrados quedan sin su nombre.',
+    );
+    if (!ok || !mounted) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      await widget.api.deleteDriver(widget.driver!.id);
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (mounted) setState(() { _error = e.message; _busy = false; });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(widget.driver == null ? 'Nuevo conductor' : 'Editar conductor', style: Theme.of(context).textTheme.titleLarge),
         TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nombre')),
         TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Celular (10 dígitos)')),
@@ -181,7 +198,13 @@ class _DriverFormState extends State<_DriverForm> {
         if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const SizedBox(height: 8),
         FilledButton(onPressed: _busy ? null : _save, child: const Text('Guardar')),
-      ]),
+        if (widget.driver != null)
+          TextButton(
+            onPressed: _busy ? null : _delete,
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            child: const Text('Eliminar sus datos'),
+          ),
+      ])),
     );
   }
 }

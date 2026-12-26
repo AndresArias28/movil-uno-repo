@@ -176,3 +176,46 @@ describe('aviso al conductor cuando cambia el servicio', () => {
     expect(realtime.toDrivers.mock.calls).toEqual([['request.taken', { id: 'r' }]]);
   });
 });
+
+describe('datos personales que recibe cada conductor', () => {
+  const driver = (id: string) => ({ id, name: `Conductor ${id}`, phone: `300000000${id}`, plate: `AAA00${id}`, carColor: 'rojo' });
+  const row = (assigned: string | null) => ({
+    id: 'r', status: assigned ? 'ASIGNADA' : 'PUBLICADA', address: 'Calle 5',
+    client: { id: 'cliente-1', phone: '573001112233', profileName: 'Carmen', _count: { requests: 3 } },
+    messages: [{ type: 'text', text: 'Recójanme en el parque, mi número es 3001112233', receivedAt: new Date() }],
+    interests: ['1', '2'].map((id) => ({ createdAt: new Date(), driver: driver(id) })),
+    assignedDriver: assigned && driver(assigned),
+  });
+  const realtime = { toAdmins: jest.fn(), toDrivers: jest.fn(), toUser: jest.fn() };
+  const db = { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn() };
+  const service = new RequestsService({ serviceRequest: db } as any, realtime as any, {} as any, { labelFor: () => null } as any);
+  beforeEach(() => jest.clearAllMocks());
+
+  const expectNoPersonalData = (sent: unknown) => {
+    for (const secret of ['573001112233', '3001112233', 'Carmen', 'cliente-1', '3000000002', 'Conductor 2', 'AAA002']) {
+      expect(JSON.stringify(sent)).not.toContain(secret);
+    }
+  };
+
+  it('en la lista ve dónde es y cuántos se reportaron, sin saber quién pide ni quiénes son los otros', async () => {
+    db.findMany.mockResolvedValue([row(null)]);
+    const [r] = await service.listForDriver('1');
+    expectNoPersonalData(r);
+    expect(r).toMatchObject({ address: 'Calle 5', lastMessage: { text: 'Recójanme en el parque, mi número es ***' } });
+    expect(r.interested.map((d) => d.id)).toEqual(['1', '']);
+  });
+
+  it('el aviso de solicitud nueva tampoco los lleva, y a la administradora le llegan completos', async () => {
+    db.findUnique.mockResolvedValue(row(null));
+    await service.notifyChanged('r', true);
+    expectNoPersonalData(realtime.toDrivers.mock.calls);
+    expect(realtime.toAdmins.mock.calls[0][1].client).toMatchObject({ phone: '573001112233', name: 'Carmen' });
+  });
+
+  it('el asignado recibe el nombre y el celular del cliente para poder llamarlo', async () => {
+    db.findFirst.mockResolvedValue(row('1'));
+    const r = await service.mine('1');
+    expect(r?.client).toMatchObject({ phone: '573001112233', name: 'Carmen' });
+    expect(JSON.stringify(r)).not.toContain('Conductor 2');
+  });
+});

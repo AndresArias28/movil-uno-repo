@@ -72,4 +72,5 @@ Uno-Móvil**.
 
 ## Fase 4 — No se implementa
 
-El módulo de clientes e historial consultable queda fuera del alcance.
+El módulo de clientes e historial consultable queda fuera del alcance. Buscar a un cliente por su celular solo existe
+para eliminar sus datos cuando él lo pide (Ley 1581).
